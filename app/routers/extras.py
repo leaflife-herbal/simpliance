@@ -7,6 +7,7 @@ from fastapi.responses import RedirectResponse
 from .. import hr, reports, services
 from ..core import i18n
 from ..core.notice import group_shifts
+from ..core.slip import slip_rows
 from ..core.util import amount_in_words
 from ..deps import Ctx, client_ip, csrf_protect, flash, render, work_ctx
 from .work import download, ym
@@ -35,6 +36,8 @@ def print_slips(request: Request, year: int = 0, month: int = 0, emp: int = 0, l
     for l in lines:
         l["name_local"] = local.get(l["employee_id"])
         l["words"] = amount_in_words(l["net_pay"])
+        l["earn_rows"], l["ded_rows"] = slip_rows(l)
+        l["pad"] = list(range(max(len(l["earn_rows"]), len(l["ded_rows"]))))
     return render(request, "print_slips.html", c.user, c=c, co=c.company, lines=lines, y=y, m=m,
                   lang=i18n.lang_code(c.company.doc_language, lang or None), emp=emp, path="/print/slips")
 

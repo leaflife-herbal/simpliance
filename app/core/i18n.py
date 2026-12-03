@@ -42,6 +42,7 @@ L = {  # key: (English, Hindi, Punjabi)
     "other_ded": ("Other deduction", "अन्य कटौती", "ਹੋਰ ਕਟੌਤੀ"),
     "gross": ("Gross earnings", "कुल आय", "ਕੁੱਲ ਕਮਾਈ"),
     "total_ded": ("Total deductions", "कुल कटौती", "ਕੁੱਲ ਕਟੌਤੀ"),
+    "lwf": ("Labour Welfare Fund", "श्रम कल्याण कोष", "ਲੇਬਰ ਭਲਾਈ ਫੰਡ"),
     "net": ("NET PAY", "शुद्ध वेतन", "ਸ਼ੁੱਧ ਤਨਖ਼ਾਹ"),
     "in_words": ("Net pay in words", "शब्दों में शुद्ध वेतन", "ਸ਼ਬਦਾਂ ਵਿੱਚ ਸ਼ੁੱਧ ਤਨਖ਼ਾਹ"),
     "emp_sign": ("Employee signature", "कर्मचारी के हस्ताक्षर", "ਕਰਮਚਾਰੀ ਦੇ ਦਸਤਖ਼ਤ"),
@@ -69,3 +70,12 @@ def bi_day(name, lang):
     if lang == "en" or name not in DAYS:
         return name
     return f"{name} / {DAYS[name][0] if lang == 'hi' else DAYS[name][1]}"
+
+
+HEAD_KEY = {"BASIC": "basic", "DA": "da", "HRA": "hra", "OTHER": "other_allow", "OT": "overtime", "PF": "pf", "ESI": "esi",
+            "PT": "pt", "LWF": "lwf", "ADV": "advance", "ODED": "other_ded"}
+
+
+def bi_head(code, name, lang):
+    """Pay-slip heading: translated for the standard heads, the typed name for the company's own heads."""
+    return bi(HEAD_KEY[code], lang) if code in HEAD_KEY and lang != "en" else name

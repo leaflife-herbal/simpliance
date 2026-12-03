@@ -8,6 +8,7 @@ from .util import age_on, minutes_between, parse_iso, t2m
 
 
 def employee(v, cid, row_id):
+    from .employee_rules import aadhaar_problem, age_on as _age, clean_aadhaar, clean_pan, pan_problem
     e, w = [], []
     dob, doj = parse_iso(v["date_of_birth"]), parse_iso(v["date_of_joining"])
     if doj < dob:
@@ -20,14 +21,28 @@ def employee(v, cid, row_id):
         elif age < 18:
             w.append(f"Employee was {age} on joining (child/adolescent). Record fitness certificate "
                      "details in the Child & Adolescent Workers Register.")
+    v["aadhaar_no"] = clean_aadhaar(v.get("aadhaar_no"))
+    v["pan_no"] = clean_pan(v.get("pan_no"))
+    for prob in (aadhaar_problem(v["aadhaar_no"]), pan_problem(v["pan_no"])):
+        if prob:
+            e.append(prob)
+    for key, label in (("doj_epf", "EPF"), ("doj_esi", "ESI")):
+        if v.get(key) and parse_iso(v[key]) < dob:
+            e.append(f"Date of joining under {label} cannot be before date of birth")
+        if not v.get(key):
+            v[key] = doj                      # blank means the same as the company joining date
     if v.get("date_of_leaving") and parse_iso(v["date_of_leaving"]) < doj:
         e.append("Date of leaving cannot be before date of joining")
     if v["shift_in"] == v["shift_out"]:
         e.append("Shift in-time and out-time cannot be the same")
-    if v["salary_type"] == "MONTHLY" and (v.get("basic") or 0) <= 0:
-        w.append("Basic salary is zero - the salary will be zero")
     if v.get("date_of_leaving") and v.get("is_active"):
         w.append("A date of leaving is set but 'Currently employed' is ticked")
+    if v.get("eps_applicable") == "Yes" and v.get("pf_applicable") and _age(dob, date.today()) >= 58:
+        w.append("Family pension (EPS) is set to Yes but the employee is 58 or older - EPS normally stops at 58")
+    if not v.get("pf_applicable") and v.get("eps_applicable") == "Yes":
+        w.append("PF is not applicable, so EPS will not be calculated")
+    if v["salary_type"] == "MONTHLY" and (v.get("basic") or 0) <= 0:
+        w.append("Basic salary is zero - the salary will be zero")
     return e, w
 
 

@@ -6,6 +6,8 @@ from fastapi.responses import RedirectResponse, Response
 
 from .. import hr, reports, services
 from ..core import attendance_engine as ae, importer
+from ..core.employee_rules import mask_aadhaar
+from ..core.slip import slip_rows
 from ..core.specs import EMPLOYEE_FIELDS
 from ..core.util import MONTHS
 from ..deps import Ctx, client_ip, csrf_protect, flash, form_values, render, work_ctx
@@ -83,9 +85,11 @@ async def employee_import(request: Request, file: UploadFile = File(...), update
 
 
 def _emp_form(request, c, emp=None, raw=None, errors=None, warnings=None):
-    return render(request, "employee_form.html", c.user, c=c, emp=emp, fields=EMPLOYEE_FIELDS,
-                  values=raw if raw is not None else form_values(emp, EMPLOYEE_FIELDS), errors=errors or [],
-                  warnings=warnings or [])
+    values = dict(raw) if raw is not None else form_values(emp, EMPLOYEE_FIELDS)
+    if not c.can_edit and values.get("aadhaar_no"):
+        values["aadhaar_no"] = mask_aadhaar(values["aadhaar_no"])          # read-only users see the last 4 digits only
+    return render(request, "employee_form.html", c.user, c=c, emp=emp, fields=EMPLOYEE_FIELDS, values=values,
+                  errors=errors or [], warnings=warnings or [])
 
 
 @router.get("/employees/new")
@@ -265,6 +269,22 @@ def salary_file(kind: str, year: int = 0, month: int = 0, emp: int = 0, c: Ctx =
         if kind == "slips.pdf":
             return download(reports.slips_pdf(co, y, m, chosen), "Salary_Slips_" + name, "pdf")
         return download(reports.slips_xlsx(co, y, m, chosen), "Salary_Slips_" + name, "xlsx")
+    if kind in ("ecr.txt", "ecr.xlsx", "esic.xlsx"):
+        from ..core import statutory
+        emps = {e.id: hr.row(e) for e in hr.list_employees(c.db, c.cid, active_only=False)}
+        if kind == "esic.xlsx":
+            rows, warns = statutory.esic_rows(lines, emps, y, m)
+            return download(reports.esic_xlsx(rows, warns), "ESIC_MC_" + name, "xlsx")
+        rows, warns = statutory.ecr_rows(lines, emps, float(co["pf_wage_ceiling"] or 15000), bool(co["pf_on_actual"]))
+        if kind == "ecr.xlsx":
+            return download(reports.ecr_xlsx(rows, warns), "EPFO_ECR_" + name, "xlsx")
+        return Response(reports.ecr_text_bytes(rows), media_type="text/plain",
+                        headers={"Content-Disposition": f'attachment; filename="ECR_{name}.txt"'})
+    if kind in ("lwf.pdf", "lwf.xlsx"):
+        from ..core import statutory
+        rep = reports.lwf_report(statutory.lwf_rows(lines, y, m), y, m)
+        data = reports.report_pdf(co, rep) if kind.endswith("pdf") else reports.report_xlsx(co, rep)
+        return download(data, "LWF_" + name, kind.split(".")[1])
     if kind in ("pf.pdf", "pf.xlsx", "esi.pdf", "esi.xlsx"):
         rep = (reports.pf_statement(lines, float(co["pf_wage_ceiling"] or 15000), y, m) if kind.startswith("pf")
                else reports.esi_statement(lines, y, m))

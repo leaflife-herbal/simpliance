@@ -12,6 +12,7 @@ from .core import attendance_engine as ae, payroll_engine as pe, validators
 from .core.forms import clean_values
 from .core.specs import EMPLOYEE_FIELDS
 from .core.util import valid_time
+from .core.employee_rules import already_over, turning
 from .core.leave import leave_row
 from .core.specs import ACCIDENT_SEVERITY
 from .core.util import days_left, expiry_level
@@ -95,6 +96,10 @@ def save_employee(db, user, cid, raw, emp_id=None, ip=None, ignore_warnings=Fals
                                                   Employee.id != (emp_id or 0)))
         if dup:
             errors.append("Employee code already exists in this company")
+        clash = db.scalar(select(Employee).where(Employee.company_id == cid, Employee.aadhaar_no == clean.get("aadhaar_no"),
+                                                 Employee.id != (emp_id or 0))) if clean.get("aadhaar_no") else None
+        if clash:
+            errors.append(f"This Aadhaar number is already used by employee {clash.emp_code} {clash.name}")
     if errors:
         raise Invalid(errors)
     if warnings and not ignore_warnings:
@@ -119,7 +124,8 @@ def import_employees(db, user, cid, rows, update_existing=False, ip=None):
     """rows: [(excel_row_number, raw dict)] from core.importer. All-or-nothing: any error imports nothing."""
     need_edit(db, user)
     existing = {e.emp_code.lower(): e for e in db.scalars(select(Employee).where(Employee.company_id == cid))}
-    seen, plan, errors, warnings = {}, [], [], []
+    by_aadhaar = {e.aadhaar_no: e for e in existing.values() if e.aadhaar_no}
+    seen, seen_a, plan, errors, warnings = {}, {}, [], [], []
     for n, raw in rows:
         clean, errs = clean_values(EMPLOYEE_FIELDS, raw)
         row_w = []
@@ -136,6 +142,14 @@ def import_employees(db, user, cid, rows, update_existing=False, ip=None):
             ex = existing.get(code)
             if ex and not update_existing:
                 errs.append("employee code already exists (tick 'update existing' to overwrite)")
+        aad = clean.get("aadhaar_no")
+        if aad:
+            if aad in seen_a:
+                errs.append(f"Aadhaar number repeated (also on row {seen_a[aad]})")
+            seen_a[aad] = n
+            other = by_aadhaar.get(aad)
+            if other and (ex is None or other.id != ex.id):
+                errs.append(f"Aadhaar number already used by employee {other.emp_code}")
         if errs:
             errors.append(f"Row {n}: " + "; ".join(errs))
         else:
@@ -331,7 +345,7 @@ def calculate_salary(db, user, cid, y, m):
         raise Invalid(["Generate the attendance register first. Missing for: " + ", ".join(missing[:10])
                        + (" ..." if len(missing) > 10 else "")])
     company = db.get(Company, cid)
-    st = pe.settings_for(row(company))
+    st = pe.settings_for(row(company), headcount=len(emps))      # Labour Welfare Fund applies by head-count
     inputs = {i["employee_id"]: i for i in get_inputs(db, cid, y, m)}
     if run:
         run.calculated_at, run.calculated_by = now(), user.id
@@ -342,6 +356,12 @@ def calculate_salary(db, user, cid, y, m):
     db.flush()
     for e in emps:
         ed = row(e)
+        month_end = date(y, m, monthrange(y, m)[1])
+        # PF / ESI start from the date of joining under EPF / ESI (blank = company joining date)
+        if ed.get("doj_epf") and ed["doj_epf"] > month_end:
+            ed["pf_applicable"] = False
+        if ed.get("doj_esi") and ed["doj_esi"] > month_end:
+            ed["esi_applicable"] = False
         line = pe.compute_line(ed, ae.summarise(att[e.id]), inputs[e.id], st, y, m)
         db.add(SalaryLine(run_id=run.id, company_id=cid, employee_id=e.id, emp_code=e.emp_code, emp_name=e.name,
                           designation=e.designation, department=e.department, uan=e.uan, esic_no=e.esic_no,
@@ -418,6 +438,10 @@ def dashboard(db, cid, today=None):
     py, pm = (today.year, today.month - 1) if today.month > 1 else (today.year - 1, 12)
     run = get_run(db, cid, py, pm)
     d_lic = days_left(co.licence_valid_to, today)
+    age_limit = int(co.eps_age_limit or 58)
+    staff = [row(e) for e in db.scalars(select(Employee).where(Employee.company_id == cid, Employee.is_active.is_(True)))]
+    turning_list = [{"code": e["emp_code"], "name": e["name"], "date": d} for e, d in turning(staff, today, 6, age_limit)]
+    over_age = already_over(staff, today, age_limit)
     return {
         "employees": count(select(func.count()).select_from(Employee).where(Employee.company_id == cid,
                                                                              Employee.is_active.is_(True))),
@@ -427,6 +451,7 @@ def dashboard(db, cid, today=None):
                                                                               Dang.status != "Closed")),
         "accidents_year": count(select(func.count()).select_from(Acc).where(
             Acc.company_id == cid, Acc.accident_date >= today - timedelta(days=365))),
+        "turning": turning_list, "over_age": over_age, "age_limit": age_limit,
         "licence_days": d_lic, "licence_level": expiry_level(d_lic), "licence_to": co.licence_valid_to,
         "prev_year": py, "prev_month": pm,
         "prev_salary": ("not calculated" if not run else "finalised" if run.status == "FINAL" else "draft"),

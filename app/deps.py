@@ -12,7 +12,7 @@ from .core.util import MONTHS, fmt_date, inr, num
 
 templates = Jinja2Templates(directory="app/templates")
 templates.env.filters.update(dmy=fmt_date, inr=inr, num=num)
-templates.env.globals.update(APP_NAME=settings.APP_NAME, ROLE_LABELS=ROLE_LABELS, MONTHS=MONTHS, bi=i18n.bi, bi_day=i18n.bi_day, LANG_NAMES=i18n.LANG_NAMES)
+templates.env.globals.update(APP_NAME=settings.APP_NAME, ROLE_LABELS=ROLE_LABELS, MONTHS=MONTHS, bi=i18n.bi, bi_day=i18n.bi_day, bi_head=i18n.bi_head, LANG_NAMES=i18n.LANG_NAMES)
 
 
 class LoginRequired(Exception):

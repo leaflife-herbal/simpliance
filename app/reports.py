@@ -58,14 +58,26 @@ def muster_report(emps, att, y, m):
 
 
 def salary_register(lines, y, m):
-    headers = ["Code", "Name", "Days paid", "Basic", "DA", "HRA", "Other", "OT", "Gross", "PF", "ESI", "PT",
-               "Advance", "Other ded.", "Total ded.", "Net pay"]
-    rows = [[l["emp_code"], l["emp_name"], l["paid_days"], l["earned_basic"], l["earned_da"], l["earned_hra"],
-             l["earned_other"], l["ot_amount"], l["gross"], l["pf_employee"], l["esi_employee"], l["prof_tax"],
-             l["advance"], l["other_deduction"], l["total_deductions"], l["net_pay"]] for l in lines]
-    tot = ["", "TOTAL", ""] + [sum(r[i] for r in rows) for i in range(3, 16)]
-    return Report("Salary Register", headers, rows, f"{MONTHS[m - 1]} {y}",
-                  [1, 3, 1, 1.2, 1.1, 1, 1, 1, 1.3, 1, 1, 0.9, 1, 1, 1.2, 1.4], True, 7.5, [tot])
+    from .core.slip import line_deductions, line_earnings
+    e_names, d_names = [], []
+    for l in lines:
+        for _, n, _a in line_earnings(l):
+            if n not in e_names:
+                e_names.append(n)
+        for _, n, _a in line_deductions(l):
+            if n not in d_names:
+                d_names.append(n)
+    headers = ["Code", "Name", "Days paid"] + e_names + ["OT", "Gross"] + d_names + ["Total ded.", "Net pay"]
+    rows = []
+    for l in lines:
+        e = {n: a for _, n, a in line_earnings(l)}
+        d = {n: a for _, n, a in line_deductions(l)}
+        rows.append([l["emp_code"], l["emp_name"], l["paid_days"]] + [e.get(n, 0) for n in e_names] + [l["ot_amount"], l["gross"]]
+                    + [d.get(n, 0) for n in d_names] + [l["total_deductions"], l["net_pay"]])
+    tot = ["", "TOTAL", ""] + [sum(r[i] for r in rows) for i in range(3, len(headers))]
+    n = len(headers)
+    widths = [1, 3, 1] + [1.2] * (n - 3)
+    return Report("Salary Register", headers, rows, f"{MONTHS[m - 1]} {y}", widths, True, 7.5 if n < 17 else 6.5, [tot])
 
 
 def _buf(fn, *a):
@@ -132,12 +144,15 @@ def pf_statement(lines, ceiling, y, m):
     for l in lines:
         if not l["pf_employee"]:
             continue
-        pf_wages = l["earned_basic"] + l["earned_da"]
-        eps_wages = min(pf_wages, 15000)
-        eps = r0(D(eps_wages) * D("0.0833"))
-        er = l["pf_employer"]
-        rows.append([l["emp_code"], l["emp_name"], l["uan"] or "", l["gross"], pf_wages, min(pf_wages, int(ceiling)),
-                     eps_wages, l["pf_employee"], eps, er - eps, round(l["days_in_month"] - l["paid_days"], 1)])
+        if l.get("epf_wages") is not None and l.get("eps_employer") is not None:
+            pf_wages, epf_w, eps_wages, eps, epf_d = l["pf_wages"], l["epf_wages"], l["eps_wages"], l["eps_employer"], l["epf_employer"]
+        else:
+            pf_wages = l["earned_basic"] + l["earned_da"]
+            epf_w, eps_wages = min(pf_wages, int(ceiling)), min(pf_wages, 15000)
+            eps = r0(D(eps_wages) * D("0.0833"))
+            epf_d = l["pf_employer"] - eps
+        rows.append([l["emp_code"], l["emp_name"], l["uan"] or "", l["gross"], pf_wages, epf_w,
+                     eps_wages, l["pf_employee"], eps, epf_d, round(l["days_in_month"] - l["paid_days"], 1)])
     tot = ["", "TOTAL", ""] + [sum(r[i] for r in rows) for i in range(3, 10)] + [""]
     headers = ["Code", "Name", "UAN", "Gross wages", "PF wages (Basic+DA)", "Wages for EPF", "Wages for EPS",
                "Employee 12%", "Employer EPS 8.33%", "Employer EPF 3.67%", "Non-contributing days"]
@@ -168,3 +183,84 @@ def leave_report(rows, year, n):
     return Report("Earned Leave Register", headers, data,
                   f"Year {year} - 1 day for every {n} days worked; half a day or more rounds up",
                   [1, 3, 1, 1.2, 1, 1.2, 1], False, 9)
+
+
+# ------------------------------------------------------------------ files for the EPFO / ESIC portals
+def ecr_text_bytes(rows):
+    from .core.statutory import ecr_text
+    return ecr_text(rows).encode("ascii", "replace")
+
+
+def _bold_header(ws):
+    from openpyxl.styles import Font
+    for c in ws[1]:
+        c.font = Font(bold=True)
+
+
+def ecr_xlsx(rows, warns):
+    from openpyxl import Workbook
+    from .core.statutory import ECR_HEADERS
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "ECR"
+    ws.append(ECR_HEADERS)
+    for r in rows:
+        ws.append([str(r[0])] + list(r[1:]))        # UAN kept as text
+    _bold_header(ws)
+    for i in range(1, 12):
+        ws.column_dimensions[chr(64 + i)].width = 22
+    note = wb.create_sheet("Notes")
+    note.append(["EPFO ECR 2.0: the portal needs a TEXT file with these 11 fields separated by #~# (no header row)."])
+    note.append(["Use 'EPFO ECR text file' on the Salary page for that file. This sheet is for checking and editing."])
+    note.append(["Check these before uploading:"])
+    for w in warns:
+        note.append([w])
+    note.column_dimensions["A"].width = 120
+    b = BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
+def esic_xlsx(rows, warns):
+    """Every cell is text, as the ESIC portal's template requires."""
+    from openpyxl import Workbook
+    from .core.statutory import ESIC_HEADERS, ESIC_REASONS
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "MC"
+    ws.append(ESIC_HEADERS)
+    for r in rows:
+        ws.append([str(v) for v in r])
+    for row in ws.iter_rows(min_row=1, max_row=max(2, len(rows) + 1)):
+        for c in row:
+            c.number_format = "@"
+    _bold_header(ws)
+    for col, w in zip("ABCDEF", (16, 34, 26, 20, 28, 24)):
+        ws.column_dimensions[col].width = w
+    note = wb.create_sheet("Notes")
+    note.append(["Upload to ESIC: Monthly Contribution > File Monthly Contribution > Upload Excel (employer login)."])
+    note.append(["If the portal rejects this file, paste columns A-F into the template downloaded from the portal (save as .xls if it asks)."])
+    note.append(["Last working day is needed only when days = 0 and the reason is left service, retired, out of coverage, expired or retrenchment."])
+    note.append(["Reason codes (check against the portal's own template):"])
+    for k, v in ESIC_REASONS.items():
+        note.append([f"{k} = {v}"])
+    note.append(["Check before uploading:"])
+    for w in warns:
+        note.append([w])
+    note.column_dimensions["A"].width = 120
+    b = BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
+def pf_challan_report(rows, total, members, y, m):
+    return Report("PF Challan Summary (account-wise)", ["Account", "Particulars", "Wages (Rs.)", "Rate", "Amount (Rs.)"],
+                  rows, f"{MONTHS[m - 1]} {y} - {members} member(s); reference summary, confirm on the EPFO portal "
+                  "(admin charge is the minimum when there are few members)",
+                  [0.8, 3.2, 1.4, 2.2, 1.3], False, 9, [["", "TOTAL PAYABLE", "", "", total]])
+
+
+def lwf_report(rows, y, m):
+    tot = ["", "TOTAL", "", sum(r[3] for r in rows), sum(r[4] for r in rows), sum(r[5] for r in rows)]
+    return Report("Labour Welfare Fund Statement", ["Code", "Name", "Days paid", "Employee share", "Employer share", "Total"],
+                  rows, f"{MONTHS[m - 1]} {y}", [1, 3, 1, 1.3, 1.3, 1.3], False, 9, [tot])

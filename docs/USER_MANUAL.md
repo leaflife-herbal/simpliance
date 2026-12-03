@@ -31,6 +31,31 @@ Passwords: at least 6 characters with a letter and a digit. 5 wrong attempts loc
   Red messages must be fixed; yellow warnings can be saved after confirming.
 * **Notice of work periods**: bilingual notice built from your employees' shifts; type the rest interval and print.
 
+## 3a. Files for the PF and ESI websites
+On the **Salary** page (after calculating the month) the box **Files for the government portals** gives:
+* **EPFO ECR text file (.txt)**: the file the EPFO unified portal accepts (11 fields per member separated by `#~#`).
+  Also **ECR as Excel** to read or edit first. Members without a 12-digit UAN are left out and listed on the Notes sheet.
+* **ESIC monthly contribution (Excel)**: IP number, name, days paid, wages, reason code and last working day, all as
+  text. Members without a 10-digit IP number are left out and listed on the Notes sheet.
+Always open the Excel file and read the Notes sheet before uploading. Portal formats change: if a portal rejects a file,
+compare with the template/help file on the portal itself and tell us what it says. Employer-side challan payment is still
+done on the portals.
+
+## 3b. Statutory details of employees (new)
+* **Aadhaar number and PAN are required** for every employee. Aadhaar is checked (12 digits, valid number) and shown
+  masked (last 4 digits) to read-only users. The same Aadhaar cannot be used for two employees of a company.
+  Employees saved before this update must have both added the next time they are edited.
+* **Date of joining under EPF / under ESI**: separate dates. Left blank, they are the company joining date. PF is not
+  deducted for a month that ends before the EPF joining date, and ESI likewise.
+* **Family pension (EPS)**: *Auto* applies EPS while the employee is below 58 (the age is set in the company's PF and
+  LWF settings). From the month in which the employee is 58, EPS is not calculated: the employee's 12% continues and
+  the full employer 12% goes to the PF account (A/c 1). You can force Yes or No per employee. The ECR file follows this.
+* **Home dashboard** lists employees reaching 58 in the next 6 months and how many are already past it.
+* **Labour Welfare Fund**: set under the company's PF and LWF settings (automatic when the company has at least the
+  number of employees you set, default 20; employee Rs.5 and employer Rs.20 per month). The employee share is
+  deducted on the pay slip when the employee is paid for at least one day; an employee can be excluded. A Labour Welfare
+  Fund statement (PDF/Excel) is on the Salary page. Check the amounts and rules for your State.
+
 ## 4. Backups (Super Admin)
 Companies > **Backup (CSV zip)** downloads all of that company's data as CSV files (opens in Excel). Do this weekly while
 on the free database plan, and keep the zip safe. It is a safety copy, not a one-click restore.

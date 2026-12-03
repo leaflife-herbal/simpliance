@@ -85,12 +85,20 @@ COMPANY_FIELDS = [
     F("attendance_variation", "Attendance time variation in minutes (in-time up to X min early, out-time up to X min late; 0 = exact shift times)",
       "int", default=10, group="Payroll settings"),
     F("leave_accrual_days", "Earned leave: 1 day for every N days worked (N)", "int", default=20, group="Payroll settings"),
+    F("eps_age_limit", "Family pension (EPS) stops at age (years)", "int", default=58, group="PF and LWF"),
+    F("lwf_mode", "Labour Welfare Fund (blank = automatic)", "choice", False,
+      ["Automatic (by number of employees)", "Always", "Never"], "Automatic (by number of employees)", group="PF and LWF"),
+    F("lwf_min_employees", "LWF applies when employees are at least", "int", default=20, group="PF and LWF"),
+    F("lwf_employee_amt", "LWF: employee share per month (Rs.)", "number", default=5, group="PF and LWF"),
+    F("lwf_employer_amt", "LWF: employer share per month (Rs.)", "number", default=20, group="PF and LWF"),
     F("pf_wage_ceiling", "PF wage ceiling (Rs.)", "number", True, default=15000, group="Payroll settings"),
     F("pf_on_actual", "PF on actual wages (ignore ceiling)", "bool", default=False, group="Payroll settings"),
     F("esi_threshold", "ESI wage threshold (Rs./month)", "number", True, default=21000, group="Payroll settings"),
     F("pt_slabs", "Professional Tax slabs (one per line: from-to:amount, e.g. 20834-*:200)", "multiline",
       group="Payroll settings"),
 ]
+
+EPS_CHOICES = ["Auto (by age 58)", "Yes", "No"]
 
 EMPLOYEE_FIELDS = [
     F("emp_code", "Employee code", required=True, list_col=True, unique_per_company=True, group="Personal"),
@@ -99,13 +107,17 @@ EMPLOYEE_FIELDS = [
     F("father_name", "Father's / husband's name", group="Personal"),
     F("gender", "Gender", "choice", True, ["Male", "Female", "Other"], group="Personal"),
     F("date_of_birth", "Date of birth", "date", True, group="Personal"),
+    F("aadhaar_no", "Aadhaar number (12 digits)", required=True, group="Personal"),
+    F("pan_no", "PAN", required=True, group="Personal"),
     F("address", "Address", "multiline", group="Personal"),
     F("mobile", "Mobile", group="Personal"),
     F("designation", "Designation", list_col=True, group="Employment"),
     F("department", "Department / section", list_col=True, group="Employment"),
     F("skill_category", "Skill category", "choice", False,
       ["Unskilled", "Semi-skilled", "Skilled", "Highly skilled", "Clerical", "Supervisory"], group="Employment"),
-    F("date_of_joining", "Date of joining", "date", True, group="Employment"),
+    F("date_of_joining", "Date of joining (company)", "date", True, group="Employment"),
+    F("doj_epf", "Date of joining under EPF (blank = same as company)", "date", group="Employment"),
+    F("doj_esi", "Date of joining under ESI (blank = same as company)", "date", group="Employment"),
     F("date_of_leaving", "Date of leaving", "date", group="Employment"),
     F("is_active", "Currently employed", "bool", default=True, group="Employment"),
     F("shift_in", "Shift in-time (HH:MM)", "time", True, default="09:00", list_col=True, group="Shift"),
@@ -122,8 +134,11 @@ EMPLOYEE_FIELDS = [
     F("hra", "HRA", "number", default=0, group="Salary structure"),
     F("other_allowance", "Other allowance", "number", default=0, group="Salary structure"),
     F("pf_applicable", "PF applicable", "bool", default=True, group="Salary structure"),
+    F("eps_applicable", "Family pension (EPS) applicable", "choice", False, EPS_CHOICES, EPS_CHOICES[0],
+      group="Salary structure"),
     F("esi_applicable", "ESI applicable (if within threshold)", "bool", default=True, group="Salary structure"),
     F("pt_applicable", "Professional Tax applicable", "bool", default=True, group="Salary structure"),
+    F("lwf_applicable", "Labour Welfare Fund applicable", "bool", default=True, group="Salary structure"),
 ]
 
 ACCIDENT_SEVERITY = ["Minor (no notice)", "Serious (disabled 48+ hrs)", "Fatal"]

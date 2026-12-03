@@ -1,6 +1,7 @@
 """Excel output with openpyxl (offline)."""
 import re
 from datetime import date
+from itertools import zip_longest
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -111,14 +112,11 @@ def salary_slips_xlsx(path, company, year, month, lines):
         for i, h in enumerate(("Earnings", "Rs.", "Deductions", "Rs."), 1):
             cell = ws.cell(r, i, h)
             cell.font, cell.fill, cell.border = BOLD, HEAD, BORDER
-        earn = [("Basic", ln["earned_basic"]), ("Dearness allowance", ln["earned_da"]), ("HRA", ln["earned_hra"]),
-                ("Other allowance", ln["earned_other"]), ("Overtime", ln["ot_amount"])]
-        ded = [("Provident Fund", ln["pf_employee"]), ("ESI", ln["esi_employee"]),
-               ("Professional Tax", ln["prof_tax"]), ("Advance", ln["advance"]),
-               ("Other deduction", ln["other_deduction"])]
-        for (a, av), (d, dv) in zip(earn, ded):
+        from ..core.slip import slip_rows
+        earn, ded = slip_rows(ln)
+        for e_, d_ in zip_longest(earn, ded):
             r += 1
-            for i, v in enumerate((a, av, d, dv), 1):
+            for i, v in enumerate((e_[1] if e_ else "", e_[2] if e_ else None, d_[1] if d_ else "", d_[2] if d_ else None), 1):
                 ws.cell(r, i, v).border = BORDER
         r += 1
         for i, v in enumerate(("Gross earnings", ln["gross"], "Total deductions", ln["total_deductions"]), 1):

@@ -45,8 +45,9 @@ def set_tenant(session, company_id):
 
 
 def ensure_columns(eng):
-    """Pilot-stage schema sync: add columns that exist in the models but not yet in the database (nullable only).
-    Replace with Alembic migrations when the product stabilises."""
+    """Pilot-stage schema sync: add columns that exist in the models but not yet in the database.
+    Nullable columns, and NOT NULL columns that have a server default, are added. Replace with Alembic migrations
+    when the product stabilises."""
     from sqlalchemy import inspect
     insp = inspect(eng)
     with eng.begin() as conn:
@@ -55,6 +56,24 @@ def ensure_columns(eng):
                 continue
             have = {c["name"] for c in insp.get_columns(table.name)}
             for col in table.columns:
-                if col.name not in have and col.nullable:
-                    conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {col.name} "
-                                      f"{col.type.compile(dialect=eng.dialect)}"))
+                if col.name in have:
+                    continue
+                ddl = f"ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(dialect=eng.dialect)}"
+                if col.server_default is not None:
+                    arg = col.server_default.arg
+                    ddl += f" DEFAULT {getattr(arg, 'text', arg)}"
+                    if not col.nullable:
+                        ddl += " NOT NULL"
+                elif not col.nullable:
+                    continue
+                conn.execute(text(ddl))
+
+
+def fix_role_constraint(eng):
+    """Allow the ORG_ADMIN role on databases created before it existed (PostgreSQL)."""
+    if eng.dialect.name != "postgresql":
+        return
+    with eng.begin() as conn:
+        conn.execute(text("ALTER TABLE users DROP CONSTRAINT IF EXISTS ck_users_role"))
+        conn.execute(text("ALTER TABLE users ADD CONSTRAINT ck_users_role CHECK "
+                          "(role IN ('SUPER_ADMIN','ORG_ADMIN','OPERATOR','VIEWER'))"))

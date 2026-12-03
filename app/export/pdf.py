@@ -1,6 +1,7 @@
 """PDF output with ReportLab (pure Python, fully offline). Uses built-in Helvetica, so amounts are
 written as 'Rs.' rather than the rupee glyph."""
 from datetime import date
+from itertools import zip_longest
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -122,13 +123,12 @@ def _slip(company, ln, year, month):
     it = Table(info, colWidths=[30 * mm, 55 * mm, 30 * mm, 55 * mm])
     it.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, GRID), ("INNERGRID", (0, 0), (-1, -1), 0.25, colors.grey),
                             ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5)]))
-    earn = [("Basic", ln["earned_basic"]), ("Dearness allowance", ln["earned_da"]), ("HRA", ln["earned_hra"]),
-            ("Other allowance", ln["earned_other"]), ("Overtime", ln["ot_amount"])]
-    ded = [("Provident Fund", ln["pf_employee"]), ("ESI", ln["esi_employee"]), ("Professional Tax", ln["prof_tax"]),
-           ("Advance", ln["advance"]), ("Other deduction", ln["other_deduction"])]
+    from ..core.slip import slip_rows
+    earn, ded = slip_rows(ln)
     rows = [[_p("Earnings", 9, True), _p("Rs.", 9, True, "R"), _p("Deductions", 9, True), _p("Rs.", 9, True, "R")]]
-    for (a, av), (d, dv) in zip(earn, ded):
-        rows.append([_p(a, 9), _p(inr(av), 9, align="R"), _p(d, 9), _p(inr(dv), 9, align="R")])
+    for e_, d_ in zip_longest(earn, ded):
+        rows.append([_p(e_[1] if e_ else "", 9), _p(inr(e_[2]) if e_ else "", 9, align="R"),
+                     _p(d_[1] if d_ else "", 9), _p(inr(d_[2]) if d_ else "", 9, align="R")])
     rows.append([_p("Gross earnings", 9, True), _p(inr(ln["gross"]), 9, True, "R"),
                  _p("Total deductions", 9, True), _p(inr(ln["total_deductions"]), 9, True, "R")])
     rows.append([_p("NET PAY", 10, True), _p(inr(ln["net_pay"]), 10, True, "R"), "", ""])
@@ -137,8 +137,9 @@ def _slip(company, ln, year, month):
                             ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#F2F2F2")),
                             ("SPAN", (1, -1), (3, -1)), ("ALIGN", (1, -1), (-1, -1), "LEFT")]))
     words = _p("Net pay in words: " + amount_in_words(ln["net_pay"]), 8.5)
+    extra = f", LWF Rs. {inr(ln['lwf_employer'])}" if ln.get("lwf_employer") else ""
     er = _p(f"Employer contribution (for information): PF Rs. {inr(ln['pf_employer'])}, "
-            f"ESI Rs. {inr(ln['esi_employer'])}", 7.5)
+            f"ESI Rs. {inr(ln['esi_employer'])}{extra}", 7.5)
     sign = Table([[_p("Employee signature", 8), _p("Authorised signatory", 8, align="R")]], colWidths=[85 * mm, 85 * mm])
     sign.setStyle(TableStyle([("TOPPADDING", (0, 0), (-1, -1), 14)]))
     return KeepTogether(head + [it, Spacer(1, 3), et, Spacer(1, 3), words, er, sign])

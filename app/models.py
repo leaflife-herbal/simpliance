@@ -216,6 +216,19 @@ class SalaryLine(Base):
     pf_employer = Column(Integer)
     esi_employer = Column(Integer)
     warning = Column(String(255))
+    lwf_employee = Column(Integer)
+    lwf_employer = Column(Integer)
+    eps_employer = Column(Integer)
+    epf_employer = Column(Integer)
+    edli_employer = Column(Integer)
+    pf_wages = Column(Integer)
+    epf_wages = Column(Integer)
+    eps_wages = Column(Integer)
+    edli_wages = Column(Integer)
+    esi_wages = Column(Integer)
+    eps_applicable = Column(Boolean)
+    earnings_json = Column(JSONType)
+    deductions_json = Column(JSONType)
 
 
 def _register_model(spec):

@@ -55,12 +55,12 @@ class Import(unittest.TestCase):
 
     def test_parse_and_validate(self):
         data = self._fill([
-            {"Employee code": "E1", "Full name": "Asha Devi", "Gender": "female", "Date of birth": date(1992, 3, 4),
-             "Date of joining": "01-04-2022", "Shift in-time (HH:MM)": time(9, 0), "Shift out-time (HH:MM)": "18:30",
+            {"Employee code": "E1", "Full name": "Asha Devi", "Aadhaar number (12 digits)": "234567890124", "PAN": "abcde1234f", "Gender": "female", "Date of birth": date(1992, 3, 4),
+             "Date of joining (company)": "01-04-2022", "Shift in-time (HH:MM)": time(9, 0), "Shift out-time (HH:MM)": "18:30",
              "Weekly off day": "sunday", "Salary type": "MONTHLY", "Basic (per month, or per day if DAILY)": 12000,
              "Dearness allowance": 1500, "Mobile": 9876543210},
-            {"Employee code": "E2", "Full name": "Ravi", "Gender": "Male", "Date of birth": "15/08/1990",
-             "Date of joining": date(2023, 1, 5), "Shift in-time (HH:MM)": "9:30", "Shift out-time (HH:MM)": "18:00",
+            {"Employee code": "E2", "Full name": "Ravi", "Aadhaar number (12 digits)": "345678901238", "PAN": "ABCDE1234G", "Gender": "Male", "Date of birth": "15/08/1990",
+             "Date of joining (company)": date(2023, 1, 5), "Shift in-time (HH:MM)": "9:30", "Shift out-time (HH:MM)": "18:00",
              "Weekly off day": "Sunday", "Salary type": "DAILY", "Basic (per month, or per day if DAILY)": 450,
              "PF applicable": "No"}])
         rows, errs = importer.parse_workbook(data)
@@ -77,7 +77,7 @@ class Import(unittest.TestCase):
 
     def test_bad_rows_reported(self):
         data = self._fill([{"Employee code": "E9", "Full name": "X", "Gender": "Male", "Date of birth": "not a date",
-                            "Date of joining": "01-04-2022", "Shift in-time (HH:MM)": "09:00",
+                            "Date of joining (company)": "01-04-2022", "Shift in-time (HH:MM)": "09:00",
                             "Shift out-time (HH:MM)": "99:99", "Weekly off day": "Sunday", "Salary type": "MONTHLY",
                             "Basic (per month, or per day if DAILY)": 100, "PF applicable": "maybe"}])
         rows, errs = importer.parse_workbook(data)

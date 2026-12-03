@@ -18,11 +18,10 @@ Language <select name="lang">{% for k, n in LANG_NAMES.items() %}<option value="
 <tr><th>{{ bi('present', lang) }}</th><td>{{ l.present_days|num }}</td><th>{{ bi('absent', lang) }}</th><td>{{ l.absent_days|num }}</td></tr>
 <tr><th>{{ bi('offs', lang) }}</th><td>{{ l.weekly_offs|num }}</td><th>{{ bi('ot_hours', lang) }}</th><td>{{ l.ot_hours|num }}</td></tr></table>
 <table class="money"><tr><th>{{ bi('earnings', lang) }}</th><th>Rs.</th><th>{{ bi('deductions', lang) }}</th><th>Rs.</th></tr>
-<tr><td>{{ bi('basic', lang) }}</td><td class="r">{{ l.earned_basic|inr }}</td><td>{{ bi('pf', lang) }}</td><td class="r">{{ l.pf_employee|inr }}</td></tr>
-<tr><td>{{ bi('da', lang) }}</td><td class="r">{{ l.earned_da|inr }}</td><td>{{ bi('esi', lang) }}</td><td class="r">{{ l.esi_employee|inr }}</td></tr>
-<tr><td>{{ bi('hra', lang) }}</td><td class="r">{{ l.earned_hra|inr }}</td><td>{{ bi('pt', lang) }}</td><td class="r">{{ l.prof_tax|inr }}</td></tr>
-<tr><td>{{ bi('other_allow', lang) }}</td><td class="r">{{ l.earned_other|inr }}</td><td>{{ bi('advance', lang) }}</td><td class="r">{{ l.advance|inr }}</td></tr>
-<tr><td>{{ bi('overtime', lang) }}</td><td class="r">{{ l.ot_amount|inr }}</td><td>{{ bi('other_ded', lang) }}</td><td class="r">{{ l.other_deduction|inr }}</td></tr>
+{% for i in l.pad %}{% set e = l.earn_rows[i] if i < l.earn_rows|length else none %}{% set d = l.ded_rows[i] if i < l.ded_rows|length else none %}<tr>
+<td>{% if e %}{{ bi_head(e[0], e[1], lang) }}{% endif %}</td><td class="r">{% if e %}{{ e[2]|inr }}{% endif %}</td>
+<td>{% if d %}{{ bi_head(d[0], d[1], lang) }}{% endif %}</td><td class="r">{% if d %}{{ d[2]|inr }}{% endif %}</td></tr>
+{% endfor %}
 <tr class="tot"><td>{{ bi('gross', lang) }}</td><td class="r">{{ l.gross|inr }}</td><td>{{ bi('total_ded', lang) }}</td><td class="r">{{ l.total_deductions|inr }}</td></tr>
 <tr class="net"><td>{{ bi('net', lang) }}</td><td class="r" colspan="3">Rs. {{ l.net_pay|inr }}</td></tr></table>
 <p>{{ bi('in_words', lang) }}: {{ l.words }}</p>

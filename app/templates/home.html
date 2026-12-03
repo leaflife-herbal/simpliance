@@ -17,6 +17,10 @@
 <div class="stat"><b>{{ dash.accidents_year }}</b><span>Accidents, last 12 months</span></div>
 <div class="stat"><b>{{ dash.prev_salary }}</b><span>Salary {{ MONTHS[dash.prev_month - 1] }} {{ dash.prev_year }}</span></div>
 </div>
+{% if dash.turning or dash.over_age %}<div class="flash warn"><b>Family pension (EPS) age limit {{ dash.age_limit }}:</b>
+{% if dash.over_age %}{{ dash.over_age }} employee(s) are already {{ dash.age_limit }} or older (no EPS; full employer share goes to PF).{% endif %}
+{% if dash.turning %}<br>Turning {{ dash.age_limit }} in the next 6 months:
+{% for t in dash.turning %}<br>&bull; {{ t.code }} {{ t.name }} &ndash; {{ t.date|dmy }}{% endfor %}{% endif %}</div>{% endif %}
 <p>Start with <a href="/employees">Employees</a>, then use <a href="/monthly">Monthly processing</a> each month. Keep your statutory <a href="/registers">Factory Act registers</a> up to date.</p></div>{% endif %}
 {% else %}
 <div class="card"><p>No company is assigned to you yet.{% if user.is_super %} Create an organisation, then a company, under the menu above.{% else %} Ask the Super Admin to assign one.{% endif %}</p></div>
