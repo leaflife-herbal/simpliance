@@ -6,6 +6,10 @@
 <form method="post" action="{{ '/employees/' ~ emp.id if emp else '/employees/new' }}">
 <input type="hidden" name="csrf_token" value="{{ csrf }}">
 {{ groups(fields, values, not c.can_edit) }}
+{% if struct_heads %}<fieldset class="grid"><legend>Salary structure (from your Allowance and Deduction masters)</legend>
+{% for h in struct_heads %}<label class="fld"><span>{{ h.name }} {% if h.calc == 'PERCENT' %}(% of {{ 'Basic' if h.pct_base == 'BASIC' else ('Basic + DA' if h.pct_base == 'BASIC_DA' else 'gross') }}){% else %}(Rs){% endif %}{% if h.code == 'BASIC' %} *{% endif %}{% if h.kind == 'DEDUCTION' %} - deduction{% endif %}</span>
+<input type="number" step="any" min="0" name="struct_{{ h.code }}" value="{{ struct.get(h.code, '')|num }}" {% if not c.can_edit %}disabled{% endif %}></label>{% endfor %}
+<p class="muted">Monthly employees: amounts are per month. Daily employees: per day. Variable heads (entered every month) do not appear here.</p></fieldset>{% endif %}
 {% if c.can_edit %}<button class="btn">Save</button>{% if warnings %} <button class="btn warnbtn" name="ignore_warnings" value="1">Save anyway</button>{% endif %}{% endif %}
 <a href="/employees">Back</a></form>
 {% endblock %}

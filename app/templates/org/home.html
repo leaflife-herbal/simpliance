@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block title %}My organisation{% endblock %}
+{% block body %}
+<h2>{{ org.name }}</h2>
+<div class="card"><p><b>Subscription:</b> up to {{ org.max_companies }} company(ies) and {{ org.max_users }} user(s){% if org.valid_until %}, valid until {{ org.valid_until|dmy }}{% endif %}.
+You are using {{ active }} of {{ org.max_companies }} company slot(s). Limits and users are managed by your Super Admin.</p>
+<p>Here you can add and edit your own companies (licence, registrations, PF rates, Labour Welfare Fund) and set the
+<b>allowance master and deduction master</b> of each company. Pay-slip headings are generated from those masters.</p>
+<p><a class="btn" href="/org/companies/new{% if user.is_super %}?org_id={{ org.id }}{% endif %}">New company</a></p></div>
+<table><tr><th>Company</th><th>Code</th><th>City</th><th>Factory licence</th><th>Status</th><th></th></tr>
+{% for c in companies %}<tr><td>{{ c.name }}</td><td>{{ c.short_code }}</td><td>{{ c.city }}</td><td>{{ c.factory_licence_no }}</td>
+<td>{{ 'Active' if c.is_active else 'Inactive' }}</td>
+<td><a href="/org/companies/{{ c.id }}">Edit company and rates</a> &middot; <a href="/org/companies/{{ c.id }}/heads">Allowances &amp; deductions</a>
+<form method="post" action="/org/companies/{{ c.id }}/toggle" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="link">{{ 'Deactivate' if c.is_active else 'Activate' }}</button></form></td></tr>
+{% else %}<tr><td colspan="6" class="muted">No companies yet. Add your first company.</td></tr>{% endfor %}</table>
+{% endblock %}

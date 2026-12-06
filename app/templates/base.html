@@ -12,6 +12,7 @@
     <a href="/">Home</a>
     <a href="/employees">Employees</a><a href="/monthly">Monthly processing</a><a href="/attendance">Attendance</a><a href="/registers">Registers</a><a href="/holidays">Holidays</a><a href="/leave">Leave</a><a href="/print/notice">Notice of work periods</a>
     {% if user.can_view_salary %}<a href="/salary">Salary</a>{% endif %}
+    {% if user.is_org_admin %}<a href="/org">My organisation</a>{% endif %}
     {% if user.is_super %}
       <a href="/admin/organisations">Organisations</a><a href="/admin/companies">Companies</a>
       <a href="/admin/users">Users</a><a href="/admin/audit">Audit log</a>

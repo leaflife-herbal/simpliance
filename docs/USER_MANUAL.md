@@ -41,20 +41,30 @@ Always open the Excel file and read the Notes sheet before uploading. Portal for
 compare with the template/help file on the portal itself and tell us what it says. Employer-side challan payment is still
 done on the portals.
 
-## 3b. Statutory details of employees (new)
-* **Aadhaar number and PAN are required** for every employee. Aadhaar is checked (12 digits, valid number) and shown
-  masked (last 4 digits) to read-only users. The same Aadhaar cannot be used for two employees of a company.
-  Employees saved before this update must have both added the next time they are edited.
-* **Date of joining under EPF / under ESI**: separate dates. Left blank, they are the company joining date. PF is not
-  deducted for a month that ends before the EPF joining date, and ESI likewise.
-* **Family pension (EPS)**: *Auto* applies EPS while the employee is below 58 (the age is set in the company's PF and
-  LWF settings). From the month in which the employee is 58, EPS is not calculated: the employee's 12% continues and
-  the full employer 12% goes to the PF account (A/c 1). You can force Yes or No per employee. The ECR file follows this.
-* **Home dashboard** lists employees reaching 58 in the next 6 months and how many are already past it.
-* **Labour Welfare Fund**: set under the company's PF and LWF settings (automatic when the company has at least the
-  number of employees you set, default 20; employee Rs.5 and employer Rs.20 per month). The employee share is
-  deducted on the pay slip when the employee is paid for at least one day; an employee can be excluded. A Labour Welfare
-  Fund statement (PDF/Excel) is on the Salary page. Check the amounts and rules for your State.
+## 3c. Organisation Admin, allowance master and deduction master (new)
+* The Super Admin creates an **Organisation Admin** user for each organisation (Users > Create user > role *Organisation
+  Admin*). The Organisation Admin signs in and opens **My organisation**: they add and edit their own companies (licence,
+  registrations, PF rates, Labour Welfare Fund, payroll settings) within the licence limits the Super Admin has set.
+  They cannot see other organisations. Creating user accounts stays with the Super Admin.
+* For each company, **My organisation > Allowances & deductions** is the master that drives the whole payroll:
+  * **Type**: an *amount* or a *percentage* (of Basic, of Basic + DA, or for deductions of gross earnings).
+  * **Nature**: *fixed* (set once per employee in the salary structure and prorated for days paid) or *variable*
+    (typed every month in Monthly processing, paid in full).
+  * **In PF wages / In ESI wages**: decides which allowances count for PF and ESI.
+  * **Applicable: Yes / No**: switch a head off and it disappears from the employee form, Monthly processing, pay slips
+    and the salary register. Basic is always applicable.
+  * Statutory deductions (Provident Fund, ESI, Professional Tax, Labour Welfare Fund) are calculated by the system; you only
+    mark them applicable or not. Advance and Other deduction are standard variable deductions.
+  * Add your own heads (for example Conveyance, Incentive, Canteen, Union fee). **Order** sets the position on the slip.
+  * *Copy the masters from another company* saves typing when companies share the same structure.
+* **Employee master**: the salary structure section lists every applicable fixed head (a percentage head asks for the
+  percentage). The Excel import template gets the same columns, so download a fresh template after changing the masters.
+* Older employees' Basic, DA, HRA and Other allowance are copied into the new structure automatically the first time the
+  masters are opened. Months already calculated keep their old figures.
+* **PF rates** are company settings: employee share 12%, employer EPF 3.67%, family pension (EPS) 8.33%, insurance
+  fund (A/c 21) 0.5%, admin charges (A/c 2) 0.5% with a minimum, EDLI admin (A/c 22) 0%. The Salary page has a
+  **PF challan summary** with the amount payable under each account (A/c 1, 10, 2, 21, 22). Check the rates and the minimum
+  admin charge against the current EPFO notification before paying.
 
 ## 4. Backups (Super Admin)
 Companies > **Backup (CSV zip)** downloads all of that company's data as CSV files (opens in Excel). Do this weekly while

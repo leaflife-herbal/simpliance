@@ -8,7 +8,7 @@ from .. import backup, services
 from ..core.specs import COMPANY_FIELDS
 from ..db import get_db
 from ..deps import client_ip, csrf_protect, flash, form_values, render, super_user
-from ..models import AuditLog, Company, Organisation, ROLE_OPERATOR, ROLE_VIEWER, User, UserCompany
+from ..models import AuditLog, Company, Organisation, ROLE_ORG_ADMIN, ROLE_OPERATOR, ROLE_VIEWER, User, UserCompany
 
 router = APIRouter(prefix="/admin")
 SU = Depends(super_user)
@@ -106,7 +106,8 @@ def _user_form(request, user, db, target=None, errors=None, values=None):
     selected = {uc.company_id for uc in db.scalars(select(UserCompany).where(UserCompany.user_id == target.id))} if target else set()
     return render(request, "admin/user_form.html", user, target=target, orgs=_orgs(db), org_id=org_id, cos=cos,
                   selected=selected, errors=errors or [], values=values or {},
-                  roles=[(ROLE_OPERATOR, "Operator (data entry)"), (ROLE_VIEWER, "Viewer (read-only)")])
+                  roles=[(ROLE_ORG_ADMIN, "Organisation Admin (manages companies, allowances and deductions)"),
+                         (ROLE_OPERATOR, "Operator (data entry)"), (ROLE_VIEWER, "Viewer (read-only)")])
 
 
 @router.get("/users")

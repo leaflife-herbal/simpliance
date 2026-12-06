@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block title %}Allowances and deductions{% endblock %}
+{% macro rows(items) %}
+{% for h in items %}<tr class="{{ '' if h.applicable else 'off' }}"><td>{{ h.sort }}</td><td>{{ h.name }}{% if h.is_system %} <span class="muted">(standard)</span>{% endif %}</td>
+<td>{% if h.code in ('PF','ESI','PT','LWF') %}Calculated by law{% elif h.calc == 'PERCENT' %}{{ 'Percentage of ' ~ ('Basic' if h.pct_base == 'BASIC' else ('Basic + DA' if h.pct_base == 'BASIC_DA' else 'gross')) }}{% else %}Amount{% endif %}</td>
+<td>{% if h.code in ('PF','ESI','PT','LWF') %}-{% else %}{{ 'Fixed (in salary structure)' if h.nature == 'FIXED' else 'Variable (typed every month)' }}{% endif %}</td>
+<td>{% if h.kind == 'EARNING' %}{{ 'Yes' if h.in_pf else 'No' }}{% endif %}</td><td>{% if h.kind == 'EARNING' %}{{ 'Yes' if h.in_esi else 'No' }}{% endif %}</td>
+<td><b>{{ 'Yes' if h.applicable else 'No' }}</b></td><td><a href="/org/companies/{{ company.id }}/heads/{{ h.id }}">Edit</a></td></tr>{% endfor %}
+{% endmacro %}
+{% block body %}
+<h2>Allowances and deductions &mdash; {{ company.name }}</h2>
+<p class="muted">Mark each head <b>Applicable: Yes or No</b>. Applicable fixed heads become columns in the employee salary structure, applicable variable heads become columns in Monthly processing, and all of them appear as headings on pay slips and in the salary register. <a href="/org?org_id={{ company.organisation_id }}">Back to organisation</a></p>
+<h3>Allowances (earnings)</h3><p><a class="btn" href="/org/companies/{{ company.id }}/heads/new?kind=EARNING">Add allowance</a></p>
+<table><tr><th>Order</th><th>Name</th><th>Type</th><th>Nature</th><th>In PF wages</th><th>In ESI wages</th><th>Applicable</th><th></th></tr>{{ rows(earnings) }}</table>
+<h3>Deductions</h3><p><a class="btn" href="/org/companies/{{ company.id }}/heads/new?kind=DEDUCTION">Add deduction</a></p>
+<table><tr><th>Order</th><th>Name</th><th>Type</th><th>Nature</th><th></th><th></th><th>Applicable</th><th></th></tr>{{ rows(deductions) }}</table>
+{% if others %}<form method="post" action="/org/companies/{{ company.id }}/heads/copy" class="card row"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Copy the masters from another company of this organisation <select name="from_id">{% for o in others %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></label><button class="btn">Copy here</button></form>{% endif %}
+<p class="muted">Statutory deductions (Provident Fund, ESI, Professional Tax, Labour Welfare Fund) are calculated by the system using the company's rates; you can only mark them applicable or not. Changes apply from the next salary calculation. Months already finalised are not changed.</p>
+{% endblock %}

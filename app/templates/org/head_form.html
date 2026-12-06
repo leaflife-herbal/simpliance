@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block title %}Head{% endblock %}
+{% block body %}
+<h2>{{ ('Edit ' ~ head.name) if head else ('New ' ~ ('allowance' if kind == 'EARNING' else 'deduction')) }} &mdash; {{ company.name }}</h2>
+{% if locked %}<div class="flash warn">This is a standard statutory or system head: only its name and Applicable setting can be changed.</div>{% endif %}
+<form method="post" action="{{ '/org/companies/' ~ company.id ~ '/heads/' ~ head.id if head else '/org/companies/' ~ company.id ~ '/heads/new' }}" class="card">
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ kind }}">
+<label class="fld"><span>Name (printed on pay slips) *</span><input name="name" value="{{ v.name }}"></label>
+<label class="fld"><span>Type</span><select name="calc" {% if locked or is_basic %}disabled{% endif %}><option value="AMOUNT" {% if v.calc == 'AMOUNT' %}selected{% endif %}>Amount (Rs.)</option><option value="PERCENT" {% if v.calc == 'PERCENT' %}selected{% endif %}>Percentage</option></select></label>
+<label class="fld"><span>If percentage: of which amount</span><select name="pct_base" {% if locked or is_basic %}disabled{% endif %}>
+<option value="BASIC" {% if v.pct_base == 'BASIC' %}selected{% endif %}>Basic</option><option value="BASIC_DA" {% if v.pct_base == 'BASIC_DA' %}selected{% endif %}>Basic + DA</option>
+{% if kind == 'DEDUCTION' %}<option value="GROSS" {% if v.pct_base == 'GROSS' %}selected{% endif %}>Gross earnings</option>{% endif %}</select></label>
+<label class="fld"><span>Nature</span><select name="nature" {% if locked or is_basic %}disabled{% endif %}><option value="FIXED" {% if v.nature == 'FIXED' %}selected{% endif %}>Fixed - set once in the employee's salary structure</option><option value="VARIABLE" {% if v.nature == 'VARIABLE' %}selected{% endif %}>Variable - typed every month (amount only)</option></select></label>
+{% if kind == 'EARNING' and not locked %}<label class="fld"><span>Included in PF wages</span><input type="checkbox" name="in_pf" value="1" {% if v.in_pf %}checked{% endif %}></label>
+<label class="fld"><span>Included in ESI wages</span><input type="checkbox" name="in_esi" value="1" {% if v.in_esi %}checked{% endif %}></label>{% endif %}
+<label class="fld"><span>Applicable</span><input type="checkbox" name="applicable" value="1" {% if v.applicable %}checked{% endif %} {% if is_basic %}disabled{% endif %}></label>
+<label class="fld"><span>Order on the pay slip (smaller first)</span><input type="number" name="sort" value="{{ v.sort }}" {% if locked %}disabled{% endif %}></label>
+<button class="btn">Save</button> <a href="/org/companies/{{ company.id }}/heads">Cancel</a></form>
+{% endblock %}

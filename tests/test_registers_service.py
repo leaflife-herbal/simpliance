@@ -77,10 +77,9 @@ def test_holidays_dashboard_backup(w):
 def test_leave_summary(w):
     from datetime import date
     db, sa, op, viewer, c1, c2 = w
-    from tests.test_hr import emp
-    e = hr.save_employee(db, op, c1.id, emp("E1"))
-    hr.save_inputs(db, op, c1.id, 2026, 10, [dict(employee_id=e.id, days_worked="27", ot_hours="0", advance="0",
-                                                  other_deduction="0")])
+    from tests.test_hr import S, emp, inp
+    e = hr.save_employee(db, op, c1.id, emp("E1"), struct=S())
+    hr.save_inputs(db, op, c1.id, 2026, 10, [inp(e, "27")])
     assert hr.generate_attendance(db, op, c1.id, 2026, 10) == []
     hr.update_day(db, op, c1.id, e.id, "2026-10-05", "PL", None, None)
     hr.save_leave_openings(db, op, c1.id, 2026, {e.id: "3"})

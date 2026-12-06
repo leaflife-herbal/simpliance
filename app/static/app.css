@@ -33,3 +33,4 @@ table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;white-space
   .row{flex-wrap:wrap;align-items:stretch}.narrow{margin:20px auto}
   th,td{padding:8px 10px}
 }
+tr.off td{color:#889;background:#f6f6f6}

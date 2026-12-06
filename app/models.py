@@ -9,8 +9,9 @@ from sqlalchemy.types import JSON
 from .core.specs import COMPANY_FIELDS, EMPLOYEE_FIELDS, REGISTERS
 from .db import Base
 
-ROLE_SUPER, ROLE_OPERATOR, ROLE_VIEWER = "SUPER_ADMIN", "OPERATOR", "VIEWER"
-ROLE_LABELS = {ROLE_SUPER: "Super Admin", ROLE_OPERATOR: "Operator (data entry)", ROLE_VIEWER: "Viewer (read-only)"}
+ROLE_SUPER, ROLE_ORG_ADMIN, ROLE_OPERATOR, ROLE_VIEWER = "SUPER_ADMIN", "ORG_ADMIN", "OPERATOR", "VIEWER"
+ROLE_LABELS = {ROLE_SUPER: "Super Admin", ROLE_ORG_ADMIN: "Organisation Admin", ROLE_OPERATOR: "Operator (data entry)",
+               ROLE_VIEWER: "Viewer (read-only)"}
 JSONType = JSON().with_variant(JSONB(), "postgresql")
 
 
@@ -46,7 +47,7 @@ class Organisation(Base):
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (
-        CheckConstraint("role IN ('SUPER_ADMIN','OPERATOR','VIEWER')", name="ck_users_role"),
+        CheckConstraint("role IN ('SUPER_ADMIN','ORG_ADMIN','OPERATOR','VIEWER')", name="ck_users_role"),
         CheckConstraint("(role = 'SUPER_ADMIN') = (organisation_id IS NULL)", name="ck_users_org_for_role"),
         Index("uq_users_username_lower", text("lower(username)"), unique=True),
         # exactly one Super Admin may exist
@@ -75,12 +76,21 @@ class User(Base):
         return self.role == ROLE_SUPER
 
     @property
+    def is_org_admin(self):
+        return self.role == ROLE_ORG_ADMIN
+
+    @property
+    def can_manage(self):
+        """Super Admin, or an Organisation Admin (restricted to their own organisation by the services)."""
+        return self.role in (ROLE_SUPER, ROLE_ORG_ADMIN)
+
+    @property
     def can_write(self):
         return self.role == ROLE_OPERATOR
 
     @property
     def can_view_salary(self):
-        return self.is_super or self.can_salary
+        return self.can_manage or self.can_salary
 
     @property
     def can_write_salary(self):
@@ -267,3 +277,46 @@ class LeaveOpening(Base):
     employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
     year = Column(Integer, nullable=False)
     opening = Column(Numeric(5, 1), nullable=False, default=0)
+
+
+class SalaryHead(Base):
+    """Allowance master / deduction master of a company. Pay-slip headers are generated from these rows."""
+    __tablename__ = "salary_heads"
+    __table_args__ = (UniqueConstraint("company_id", "code", name="uq_head_code"),)
+    id = Column(Integer, primary_key=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(10), nullable=False)             # EARNING / DEDUCTION
+    code = Column(String(30), nullable=False)
+    name = Column(String(80), nullable=False)
+    calc = Column(String(8), nullable=False, default="AMOUNT")        # AMOUNT / PERCENT
+    pct_base = Column(String(10), nullable=False, default="BASIC")    # BASIC / BASIC_DA / GROSS (deductions)
+    nature = Column(String(10), nullable=False, default="FIXED")      # FIXED / VARIABLE (entered every month)
+    applicable = Column(Boolean, nullable=False, default=True)
+    in_pf = Column(Boolean, nullable=False, default=False)
+    in_esi = Column(Boolean, nullable=False, default=False)
+    is_system = Column(Boolean, nullable=False, default=False)
+    sort = Column(Integer, nullable=False, default=100)
+
+
+class EmployeeHeadValue(Base):
+    """An employee's value for a fixed head: an amount, or a percentage when the head is percentage-based."""
+    __tablename__ = "employee_head_values"
+    __table_args__ = (UniqueConstraint("employee_id", "head_id", name="uq_emp_head"),)
+    id = Column(Integer, primary_key=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
+    head_id = Column(Integer, ForeignKey("salary_heads.id", ondelete="CASCADE"), nullable=False)
+    value = Column(Numeric(12, 2), nullable=False, default=0)
+
+
+class MonthlyHeadValue(Base):
+    """Amount of a variable head (allowance or deduction) for one employee in one month."""
+    __tablename__ = "monthly_head_values"
+    __table_args__ = (UniqueConstraint("employee_id", "head_id", "year", "month", name="uq_monthly_head"),)
+    id = Column(Integer, primary_key=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
+    head_id = Column(Integer, ForeignKey("salary_heads.id", ondelete="CASCADE"), nullable=False)
+    year = Column(Integer, nullable=False)
+    month = Column(Integer, nullable=False)
+    value = Column(Numeric(12, 2), nullable=False, default=0)

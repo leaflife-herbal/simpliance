@@ -23,7 +23,6 @@ EXAMPLE = {
     "date_of_leaving": "", "is_active": "Yes", "shift_in": "09:00", "shift_out": "18:00", "weekly_off": "Sunday",
     "uan": "", "esic_no": "", "bank_name": "", "bank_account": "", "ifsc": "", "salary_type": "MONTHLY",
     "aadhaar_no": "234567890124", "pan_no": "ABCDE1234F", "doj_epf": "", "doj_esi": "",
-    "basic": "10000", "da": "2000", "hra": "0", "other_allowance": "0",
     "pf_applicable": "Yes", "eps_applicable": "Auto (by age 58)", "esi_applicable": "Yes", "pt_applicable": "Yes",
     "lwf_applicable": "Yes"}
 

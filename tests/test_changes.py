@@ -7,6 +7,7 @@ from io import BytesIO
 from openpyxl import load_workbook
 
 from app.core import attendance_engine as ae, importer
+from app.core.payroll_engine import DEFAULT_HEADS, structure_heads
 from app.core.forms import clean_values
 from app.core.specs import EMPLOYEE_FIELDS
 from app.core.util import minutes_between, t2m
@@ -38,7 +39,7 @@ class Variation(unittest.TestCase):
 
 class Import(unittest.TestCase):
     def _fill(self, rows):
-        wb = load_workbook(BytesIO(importer.build_template()))
+        wb = load_workbook(BytesIO(importer.build_template(DEFAULT_HEADS)))
         ws = wb["Employees"]
         heads = {str(c.value).replace(" *", "").strip().lower(): c.column for c in ws[1]}
         for r, rec in enumerate(rows, start=2):
@@ -49,27 +50,28 @@ class Import(unittest.TestCase):
         return buf.getvalue()
 
     def test_template_has_every_field_and_instructions(self):
-        wb = load_workbook(BytesIO(importer.build_template()))
+        wb = load_workbook(BytesIO(importer.build_template(DEFAULT_HEADS)))
         self.assertEqual(wb.sheetnames, ["Employees", "Instructions"])
-        self.assertEqual(len([c for c in wb["Employees"][1] if c.value]), len(EMPLOYEE_FIELDS))
+        self.assertEqual(len([c for c in wb["Employees"][1] if c.value]), len(EMPLOYEE_FIELDS) + len(structure_heads(DEFAULT_HEADS)))
 
     def test_parse_and_validate(self):
         data = self._fill([
             {"Employee code": "E1", "Full name": "Asha Devi", "Aadhaar number (12 digits)": "234567890124", "PAN": "abcde1234f", "Gender": "female", "Date of birth": date(1992, 3, 4),
              "Date of joining (company)": "01-04-2022", "Shift in-time (HH:MM)": time(9, 0), "Shift out-time (HH:MM)": "18:30",
-             "Weekly off day": "sunday", "Salary type": "MONTHLY", "Basic (per month, or per day if DAILY)": 12000,
-             "Dearness allowance": 1500, "Mobile": 9876543210},
+             "Weekly off day": "sunday", "Salary type": "MONTHLY", "Basic (Rs)": 12000,
+             "Dearness allowance (Rs)": 1500, "Mobile": 9876543210},
             {"Employee code": "E2", "Full name": "Ravi", "Aadhaar number (12 digits)": "345678901238", "PAN": "ABCDE1234G", "Gender": "Male", "Date of birth": "15/08/1990",
              "Date of joining (company)": date(2023, 1, 5), "Shift in-time (HH:MM)": "9:30", "Shift out-time (HH:MM)": "18:00",
-             "Weekly off day": "Sunday", "Salary type": "DAILY", "Basic (per month, or per day if DAILY)": 450,
+             "Weekly off day": "Sunday", "Salary type": "DAILY", "Basic (Rs)": 450,
              "PF applicable": "No"}])
-        rows, errs = importer.parse_workbook(data)
+        rows, errs = importer.parse_workbook(data, DEFAULT_HEADS)
         self.assertEqual(errs, [])
         self.assertEqual(len(rows), 2)
         a, b = rows[0][1], rows[1][1]
         self.assertEqual((a["gender"], a["weekly_off"], a["shift_in"], a["mobile"]), ("Female", "Sunday", "09:00", "9876543210"))
         self.assertEqual((a["date_of_birth"], a["date_of_joining"]), ("1992-03-04", "2022-04-01"))
         self.assertEqual((b["date_of_birth"], b["shift_in"], b["pf_applicable"], b["is_active"]), ("1990-08-15", "09:30", "", "1"))
+        self.assertEqual((a["struct"]["BASIC"], a["struct"]["DA"], b["struct"]["BASIC"]), ("12000", "1500", "450"))
         for _, rec in rows:
             clean, e = clean_values(EMPLOYEE_FIELDS, rec)
             self.assertEqual(e, [])
@@ -79,8 +81,8 @@ class Import(unittest.TestCase):
         data = self._fill([{"Employee code": "E9", "Full name": "X", "Gender": "Male", "Date of birth": "not a date",
                             "Date of joining (company)": "01-04-2022", "Shift in-time (HH:MM)": "09:00",
                             "Shift out-time (HH:MM)": "99:99", "Weekly off day": "Sunday", "Salary type": "MONTHLY",
-                            "Basic (per month, or per day if DAILY)": 100, "PF applicable": "maybe"}])
-        rows, errs = importer.parse_workbook(data)
+                            "Basic (Rs)": 100, "PF applicable": "maybe"}])
+        rows, errs = importer.parse_workbook(data, DEFAULT_HEADS)
         self.assertTrue(any("PF applicable" in e for e in errs))
         _, e = clean_values(EMPLOYEE_FIELDS, rows[0][1])
         self.assertTrue(any("date" in x.lower() for x in e) and any("time" in x.lower() for x in e))

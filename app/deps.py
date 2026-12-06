@@ -44,6 +44,12 @@ def current_user(u: User = Depends(user_any)) -> User:
     return u
 
 
+def manager_user(u: User = Depends(current_user)) -> User:
+    if not u.can_manage:
+        raise HTTPException(status_code=403, detail="Only an organisation admin or the Super Admin can open this page.")
+    return u
+
+
 def super_user(u: User = Depends(current_user)) -> User:
     if not u.is_super:
         raise HTTPException(status_code=403, detail="Only the Super Admin can open this page.")

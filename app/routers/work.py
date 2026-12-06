@@ -4,8 +4,8 @@ from datetime import date
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import RedirectResponse, Response
 
-from .. import hr, reports, services
-from ..core import attendance_engine as ae, importer
+from .. import heads as heads_svc, hr, reports, services
+from ..core import attendance_engine as ae, importer, payroll_engine as pe
 from ..core.employee_rules import mask_aadhaar
 from ..core.slip import slip_rows
 from ..core.specs import EMPLOYEE_FIELDS
@@ -39,7 +39,8 @@ def _co(c: Ctx):
 @router.get("/employees")
 def employees(request: Request, q: str = "", former: int = 0, c: Ctx = C):
     rows = hr.list_employees(c.db, c.cid, active_only=not former, q=q.strip())
-    return render(request, "employees.html", c.user, c=c, rows=rows, q=q, former=former)
+    return render(request, "employees.html", c.user, c=c, rows=rows, q=q, former=former,
+                  basic={k: v.get("BASIC", 0) for k, v in hr.structures(c.db, c.cid).items()})
 
 
 @router.get("/employees/export.{kind}")
@@ -59,7 +60,7 @@ def employee_import_page(request: Request, c: Ctx = C):
 
 @router.get("/employees/import/template.xlsx")
 def employee_template(c: Ctx = C):
-    return download(importer.build_template(), "Employee_Import_Template", "xlsx")
+    return download(importer.build_template(heads_svc.head_dicts(c.db, c.cid)), "Employee_Import_Template", "xlsx")
 
 
 @router.post("/employees/import", dependencies=[CSRF])
@@ -69,7 +70,7 @@ async def employee_import(request: Request, file: UploadFile = File(...), update
     data = await file.read()
     if len(data) > 2_000_000:
         return render(request, "employee_import.html", c.user, c=c, errors=["File is larger than 2 MB."])
-    rows, errs = importer.parse_workbook(data)
+    rows, errs = importer.parse_workbook(data, heads_svc.head_dicts(c.db, c.cid))
     if errs:
         return render(request, "employee_import.html", c.user, c=c, errors=errs)
     try:
@@ -84,12 +85,15 @@ async def employee_import(request: Request, file: UploadFile = File(...), update
     return RedirectResponse("/employees", 303)
 
 
-def _emp_form(request, c, emp=None, raw=None, errors=None, warnings=None):
+def _emp_form(request, c, emp=None, raw=None, errors=None, warnings=None, struct=None):
+    sh = pe.structure_heads(heads_svc.head_dicts(c.db, c.cid))
     values = dict(raw) if raw is not None else form_values(emp, EMPLOYEE_FIELDS)
     if not c.can_edit and values.get("aadhaar_no"):
         values["aadhaar_no"] = mask_aadhaar(values["aadhaar_no"])          # read-only users see the last 4 digits only
+    if struct is None:
+        struct = hr.structures(c.db, c.cid).get(emp.id, {}) if emp else {}
     return render(request, "employee_form.html", c.user, c=c, emp=emp, fields=EMPLOYEE_FIELDS, values=values,
-                  errors=errors or [], warnings=warnings or [])
+                  errors=errors or [], warnings=warnings or [], struct_heads=sh, struct=struct)
 
 
 @router.get("/employees/new")
@@ -107,12 +111,15 @@ def employee_edit(emp_id: int, request: Request, c: Ctx = C):
 
 async def _emp_save(request, c, emp_id):
     raw = dict(await request.form())
+    sh = pe.structure_heads(heads_svc.head_dicts(c.db, c.cid))
+    struct = {h["code"]: raw.get("struct_" + h["code"]) for h in sh}
+    emp = c.db.get(hr.Employee, emp_id) if emp_id else None
     try:
-        e = hr.save_employee(c.db, c.user, c.cid, raw, emp_id, client_ip(request), bool(raw.get("ignore_warnings")))
+        e = hr.save_employee(c.db, c.user, c.cid, raw, emp_id, client_ip(request), bool(raw.get("ignore_warnings")), struct)
     except services.Invalid as ex:
-        return _emp_form(request, c, c.db.get(hr.Employee, emp_id) if emp_id else None, raw, ex.errors)
+        return _emp_form(request, c, emp, raw, ex.errors, struct=struct)
     except hr.Warn as w:
-        return _emp_form(request, c, c.db.get(hr.Employee, emp_id) if emp_id else None, raw, None, w.warnings)
+        return _emp_form(request, c, emp, raw, None, w.warnings, struct=struct)
     flash(request, f"Employee {e.emp_code} saved.")
     return RedirectResponse("/employees", 303)
 
@@ -130,15 +137,15 @@ async def employee_update(emp_id: int, request: Request, c: Ctx = C):
 # ------------------------------------------------------------------ monthly processing
 def _monthly_page(request, c, y, m, overlay=None, errors=None):
     items = hr.get_inputs(c.db, c.cid, y, m)
+    vheads = hr.variable_heads(heads_svc.head_dicts(c.db, c.cid))
     if overlay:
         for it in items:
             o = overlay.get(it["employee_id"])
             if o:
-                it.update(days_worked=o["days_worked"], ot_hours=o["ot_hours"], advance=o["advance"],
-                          other_deduction=o["other_deduction"], remarks=o["remarks"])
+                it.update(days_worked=o["days_worked"], ot_hours=o["ot_hours"], vars=o["vars"], remarks=o["remarks"])
     att = hr.attendance_map(c.db, c.cid, y, m)
     run = hr.get_run(c.db, c.cid, y, m) if c.user.can_view_salary else None
-    return render(request, "monthly.html", c.user, c=c, y=y, m=m, items=items, errors=errors or [],
+    return render(request, "monthly.html", c.user, c=c, y=y, m=m, items=items, errors=errors or [], vheads=vheads,
                   have_att=bool(att), run=run, final=hr.is_final(c.db, c.cid, y, m))
 
 
@@ -152,11 +159,12 @@ def monthly(request: Request, year: int = 0, month: int = 0, c: Ctx = C):
 async def monthly_post(request: Request, c: Ctx = C):
     form = await request.form()
     y, m = ym(int(form.get("year") or 0), int(form.get("month") or 0))
+    vheads = hr.variable_heads(heads_svc.head_dicts(c.db, c.cid))
     items = []
     for sid in form.getlist("emp_id"):
         i = int(sid)
         items.append({"employee_id": i, "days_worked": form.get(f"days_{i}"), "ot_hours": form.get(f"ot_{i}"),
-                      "advance": form.get(f"adv_{i}"), "other_deduction": form.get(f"od_{i}"),
+                      "vars": {h["code"]: form.get(f"var_{h['code']}_{i}") for h in vheads},
                       "remarks": form.get(f"rem_{i}")})
     action = form.get("action", "save")
     try:
@@ -280,11 +288,15 @@ def salary_file(kind: str, year: int = 0, month: int = 0, emp: int = 0, c: Ctx =
             return download(reports.ecr_xlsx(rows, warns), "EPFO_ECR_" + name, "xlsx")
         return Response(reports.ecr_text_bytes(rows), media_type="text/plain",
                         headers={"Content-Disposition": f'attachment; filename="ECR_{name}.txt"'})
-    if kind in ("lwf.pdf", "lwf.xlsx"):
+    if kind in ("pfchallan.pdf", "pfchallan.xlsx", "lwf.pdf", "lwf.xlsx"):
         from ..core import statutory
-        rep = reports.lwf_report(statutory.lwf_rows(lines, y, m), y, m)
+        if kind.startswith("pfchallan"):
+            rows, total, members = statutory.pf_challan(lines, co)
+            rep = reports.pf_challan_report(rows, total, members, y, m)
+        else:
+            rep = reports.lwf_report(statutory.lwf_rows(lines, y, m), y, m)
         data = reports.report_pdf(co, rep) if kind.endswith("pdf") else reports.report_xlsx(co, rep)
-        return download(data, "LWF_" + name, kind.split(".")[1])
+        return download(data, ("PF_Challan_" if kind.startswith("pf") else "LWF_") + name, kind.split(".")[1])
     if kind in ("pf.pdf", "pf.xlsx", "esi.pdf", "esi.xlsx"):
         rep = (reports.pf_statement(lines, float(co["pf_wage_ceiling"] or 15000), y, m) if kind.startswith("pf")
                else reports.esi_statement(lines, y, m))

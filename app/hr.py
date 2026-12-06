@@ -7,16 +7,18 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from . import services
+from . import heads as heads_svc, services
 from .core import attendance_engine as ae, payroll_engine as pe, validators
 from .core.forms import clean_values
 from .core.specs import EMPLOYEE_FIELDS
 from .core.util import valid_time
 from .core.employee_rules import already_over, turning
+from .core.payroll_engine import SYSTEM_DEDUCTIONS
 from .core.leave import leave_row
 from .core.specs import ACCIDENT_SEVERITY
 from .core.util import days_left, expiry_level
-from .models import (Attendance, Company, Employee, Holiday, LeaveOpening, MonthlyInput, REGISTER_MODELS, SalaryLine, SalaryRun)
+from .models import (Attendance, Company, Employee, EmployeeHeadValue, Holiday, LeaveOpening, MonthlyHeadValue,
+                     MonthlyInput, REGISTER_MODELS, SalaryHead, SalaryLine, SalaryRun)
 from .services import Denied, Invalid
 
 
@@ -83,11 +85,61 @@ def get_employee(db, cid, emp_id):
     return e if e and e.company_id == cid else None
 
 
-def save_employee(db, user, cid, raw, emp_id=None, ip=None, ignore_warnings=False):
+def structures(db, cid):
+    """{employee_id: {head code: value}} - every employee's salary structure."""
+    out = {}
+    q = (select(EmployeeHeadValue.employee_id, SalaryHead.code, EmployeeHeadValue.value)
+         .join(SalaryHead, SalaryHead.id == EmployeeHeadValue.head_id).where(EmployeeHeadValue.company_id == cid))
+    for eid, code, val in db.execute(q).all():
+        out.setdefault(eid, {})[code] = val
+    return out
+
+
+def clean_struct(heads, raw):
+    """Validate the salary structure values typed for an employee. Returns ({code: Decimal}, errors)."""
+    out, errors = {}, []
+    for h in pe.structure_heads(heads):
+        txt = (raw.get(h["code"]) or "").strip() if raw else ""
+        if txt == "":
+            if h["code"] == "BASIC":
+                errors.append("Basic is required")
+            txt = "0"
+        try:
+            v = Decimal(txt.replace(",", ""))
+        except InvalidOperation:
+            errors.append(f"{h['name']}: enter a number")
+            continue
+        if v < 0:
+            errors.append(f"{h['name']} cannot be negative")
+        elif h["calc"] == "PERCENT" and v > 100:
+            errors.append(f"{h['name']} is a percentage and cannot be more than 100")
+        out[h["code"]] = v
+    return out, errors
+
+
+def _save_struct(db, cid, emp_id, heads, values):
+    ids = {h["code"]: h["id"] for h in heads}
+    have = {r.head_id: r for r in db.scalars(select(EmployeeHeadValue).where(EmployeeHeadValue.employee_id == emp_id))}
+    for code, v in values.items():
+        r = have.get(ids[code]) or EmployeeHeadValue(company_id=cid, employee_id=emp_id, head_id=ids[code])
+        r.value = v
+        db.add(r)
+
+
+def _aadhaar_clash(db, cid, aadhaar, emp_id):
+    other = db.scalar(select(Employee).where(Employee.company_id == cid, Employee.aadhaar_no == aadhaar,
+                                             Employee.id != (emp_id or 0)))
+    return other
+
+
+def save_employee(db, user, cid, raw, emp_id=None, ip=None, ignore_warnings=False, struct=None):
     need_edit(db, user)
+    heads = heads_svc.head_dicts(db, cid)
     clean, errors = clean_values(EMPLOYEE_FIELDS, raw)
+    sclean, serr = clean_struct(heads, struct or {})
+    errors += serr
     warnings = []
-    if not errors:
+    if not (set(errors) - set(serr)):
         e_, w_ = validators.employee(clean, cid, emp_id)
         errors += e_
         warnings += w_
@@ -96,10 +148,11 @@ def save_employee(db, user, cid, raw, emp_id=None, ip=None, ignore_warnings=Fals
                                                   Employee.id != (emp_id or 0)))
         if dup:
             errors.append("Employee code already exists in this company")
-        clash = db.scalar(select(Employee).where(Employee.company_id == cid, Employee.aadhaar_no == clean.get("aadhaar_no"),
-                                                 Employee.id != (emp_id or 0))) if clean.get("aadhaar_no") else None
+        clash = _aadhaar_clash(db, cid, clean.get("aadhaar_no"), emp_id) if clean.get("aadhaar_no") else None
         if clash:
             errors.append(f"This Aadhaar number is already used by employee {clash.emp_code} {clash.name}")
+        if clean.get("salary_type") == "MONTHLY" and sclean.get("BASIC", 1) == 0:
+            warnings.append("Basic salary is zero - the salary will be zero")
     if errors:
         raise Invalid(errors)
     if warnings and not ignore_warnings:
@@ -115,6 +168,7 @@ def save_employee(db, user, cid, raw, emp_id=None, ip=None, ignore_warnings=Fals
     e.updated_at = now()
     db.add(e)
     db.flush()
+    _save_struct(db, cid, e.id, heads, sclean)
     services.audit(db, user, "UPDATE" if emp_id else "CREATE", "employees", e.id,
                    {"code": e.emp_code, "name": e.name}, ip, cid)
     return e
@@ -123,13 +177,16 @@ def save_employee(db, user, cid, raw, emp_id=None, ip=None, ignore_warnings=Fals
 def import_employees(db, user, cid, rows, update_existing=False, ip=None):
     """rows: [(excel_row_number, raw dict)] from core.importer. All-or-nothing: any error imports nothing."""
     need_edit(db, user)
+    heads = heads_svc.head_dicts(db, cid)
     existing = {e.emp_code.lower(): e for e in db.scalars(select(Employee).where(Employee.company_id == cid))}
     by_aadhaar = {e.aadhaar_no: e for e in existing.values() if e.aadhaar_no}
     seen, seen_a, plan, errors, warnings = {}, {}, [], [], []
     for n, raw in rows:
         clean, errs = clean_values(EMPLOYEE_FIELDS, raw)
+        sclean, serr = clean_struct(heads, raw.get("struct") or {})
+        errs += serr
         row_w = []
-        if not errs:
+        if not set(errs) - set(serr):
             e_, w_ = validators.employee(clean, cid, None)
             errs += e_
             row_w += w_
@@ -153,20 +210,21 @@ def import_employees(db, user, cid, rows, update_existing=False, ip=None):
         if errs:
             errors.append(f"Row {n}: " + "; ".join(errs))
         else:
-            plan.append((clean, ex))
+            plan.append((clean, ex, sclean))
             warnings += [f"Row {n}: {w}" for w in row_w]
     if errors:
         raise Invalid(errors[:60] + ([f"... and {len(errors) - 60} more rows with errors"] if len(errors) > 60 else []))
     created = updated = 0
-    for clean, ex in plan:
+    for clean, ex, sclean in plan:
         e = ex or Employee(company_id=cid, created_by=user.id)
         for k, v in clean.items():
             setattr(e, k, v)
         e.updated_at = now()
         db.add(e)
+        db.flush()
+        _save_struct(db, cid, e.id, heads, sclean)
         updated += 1 if ex else 0
         created += 0 if ex else 1
-    db.flush()
     services.audit(db, user, "IMPORT_EMPLOYEES", "employees", None, {"created": created, "updated": updated}, ip, cid)
     return {"created": created, "updated": updated, "warnings": warnings}
 
@@ -182,16 +240,38 @@ def eligible(db, cid, y, m):
 
 
 # ------------------------------------------------------------------ monthly inputs
+def variable_heads(heads):
+    """Heads whose amount is typed every month (variable allowances and deductions)."""
+    return [h for h in sorted(heads, key=lambda h: h["sort"])
+            if h["applicable"] and h["nature"] == "VARIABLE" and h["code"] not in SYSTEM_DEDUCTIONS]
+
+
 def get_inputs(db, cid, y, m):
+    """Per-employee monthly inputs: days worked, OT hours, remarks and the value of each variable head."""
     have = {r.employee_id: r for r in db.scalars(select(MonthlyInput).where(
         MonthlyInput.company_id == cid, MonthlyInput.year == y, MonthlyInput.month == m))}
+    heads = heads_svc.head_dicts(db, cid)
+    vh = variable_heads(heads)
+    ids = {h["id"]: h["code"] for h in heads}
+    vals = {}
+    for r in db.scalars(select(MonthlyHeadValue).where(MonthlyHeadValue.company_id == cid, MonthlyHeadValue.year == y,
+                                                       MonthlyHeadValue.month == m)):
+        vals.setdefault(r.employee_id, {})[ids.get(r.head_id)] = r.value
     out = []
     for e in eligible(db, cid, y, m):
         r = have.get(e.id)
+        v = {}
+        for h in vh:
+            code = h["code"]
+            if code in vals.get(e.id, {}):
+                v[code] = vals[e.id][code]
+            elif r and code in ("ADV", "ODED"):                        # older months kept these in fixed columns
+                v[code] = r.advance if code == "ADV" else r.other_deduction
+            else:
+                v[code] = 0
         out.append({"employee_id": e.id, "emp_code": e.emp_code, "name": e.name,
                     "days_worked": r.days_worked if r else 0, "ot_hours": r.ot_hours if r else 0,
-                    "advance": r.advance if r else 0, "other_deduction": r.other_deduction if r else 0,
-                    "remarks": (r.remarks if r else "") or ""})
+                    "vars": v, "remarks": (r.remarks if r else "") or ""})
     return out
 
 
@@ -203,10 +283,12 @@ def _dec(v):
 
 
 def save_inputs(db, user, cid, y, m, items):
-    """items: [{employee_id, days_worked, ot_hours, advance, other_deduction, remarks}] (raw strings)."""
+    """items: [{employee_id, days_worked, ot_hours, vars: {head code: text}, remarks}] (raw strings)."""
     need_edit(db, user)
     _need_unlocked(db, cid, y, m)
     ok_ids = {e.id: e for e in eligible(db, cid, y, m)}
+    heads = heads_svc.head_dicts(db, cid)
+    vh = variable_heads(heads)
     dim = monthrange(y, m)[1]
     errors, clean = [], []
     for it in items:
@@ -215,26 +297,36 @@ def save_inputs(db, user, cid, y, m, items):
             errors.append("An employee is not on the rolls for this month")
             continue
         try:
-            dw, ot, adv, od = (_dec(it.get(k)) for k in ("days_worked", "ot_hours", "advance", "other_deduction"))
+            dw, ot = _dec(it.get("days_worked")), _dec(it.get("ot_hours"))
+            vv = {h["code"]: _dec((it.get("vars") or {}).get(h["code"])) for h in vh}
         except ValueError:
             errors.append(f"{e.name}: numbers only")
             continue
-        if min(dw, ot, adv, od) < 0:
+        if min([dw, ot] + list(vv.values())) < 0:
             errors.append(f"{e.name}: values cannot be negative")
         elif (dw * 2) != int(dw * 2):
             errors.append(f"{e.name}: days worked must be in steps of 0.5")
         elif dw > dim:
             errors.append(f"{e.name}: days worked exceeds days in the month")
         else:
-            clean.append((e, dw, ot, adv, od, (it.get("remarks") or "").strip()[:255] or None))
+            clean.append((e, dw, ot, vv, (it.get("remarks") or "").strip()[:255] or None))
     if errors:
         raise Invalid(errors)
     existing = {r.employee_id: r for r in db.scalars(select(MonthlyInput).where(
         MonthlyInput.company_id == cid, MonthlyInput.year == y, MonthlyInput.month == m))}
-    for e, dw, ot, adv, od, rem in clean:
+    hid = {h["code"]: h["id"] for h in vh}
+    have = {(r.employee_id, r.head_id): r for r in db.scalars(select(MonthlyHeadValue).where(
+        MonthlyHeadValue.company_id == cid, MonthlyHeadValue.year == y, MonthlyHeadValue.month == m))}
+    for e, dw, ot, vv, rem in clean:
         r = existing.get(e.id) or MonthlyInput(company_id=cid, employee_id=e.id, year=y, month=m)
-        r.days_worked, r.ot_hours, r.advance, r.other_deduction, r.remarks = dw, ot, adv, od, rem
+        r.days_worked, r.ot_hours, r.remarks = dw, ot, rem
+        r.advance, r.other_deduction = vv.get("ADV", 0), vv.get("ODED", 0)       # kept for older reports
         db.add(r)
+        for code, v in vv.items():
+            mv = have.get((e.id, hid[code])) or MonthlyHeadValue(company_id=cid, employee_id=e.id, head_id=hid[code],
+                                                                  year=y, month=m)
+            mv.value = v
+            db.add(mv)
     db.flush()
     services.audit(db, user, "SAVE_INPUTS", "monthly_inputs", None, {"year": y, "month": m, "count": len(clean)},
                    None, cid)
@@ -345,24 +437,23 @@ def calculate_salary(db, user, cid, y, m):
         raise Invalid(["Generate the attendance register first. Missing for: " + ", ".join(missing[:10])
                        + (" ..." if len(missing) > 10 else "")])
     company = db.get(Company, cid)
-    st = pe.settings_for(row(company), headcount=len(emps))      # Labour Welfare Fund applies by head-count
+    st = pe.settings_for(row(company), headcount=len(emps))
+    heads = heads_svc.head_dicts(db, cid)
+    structs = structures(db, cid)
     inputs = {i["employee_id"]: i for i in get_inputs(db, cid, y, m)}
+    uid = user.id
     if run:
-        run.calculated_at, run.calculated_by = now(), user.id
+        run.calculated_at, run.calculated_by = now(), uid
         db.execute(delete(SalaryLine).where(SalaryLine.run_id == run.id))
     else:
-        run = SalaryRun(company_id=cid, year=y, month=m, calculated_at=now(), calculated_by=user.id)
+        run = SalaryRun(company_id=cid, year=y, month=m, calculated_at=now(), calculated_by=uid)
         db.add(run)
     db.flush()
     for e in emps:
         ed = row(e)
-        month_end = date(y, m, monthrange(y, m)[1])
-        # PF / ESI start from the date of joining under EPF / ESI (blank = company joining date)
-        if ed.get("doj_epf") and ed["doj_epf"] > month_end:
-            ed["pf_applicable"] = False
-        if ed.get("doj_esi") and ed["doj_esi"] > month_end:
-            ed["esi_applicable"] = False
-        line = pe.compute_line(ed, ae.summarise(att[e.id]), inputs[e.id], st, y, m)
+        ed["struct"] = structs.get(e.id, {})
+        inp = {"ot_hours": inputs[e.id]["ot_hours"], "vars": inputs[e.id]["vars"]}
+        line = pe.compute_line_v2(ed, heads, ae.summarise(att[e.id]), inp, st, y, m)
         db.add(SalaryLine(run_id=run.id, company_id=cid, employee_id=e.id, emp_code=e.emp_code, emp_name=e.name,
                           designation=e.designation, department=e.department, uan=e.uan, esic_no=e.esic_no,
                           salary_type=e.salary_type, **{c: line[c] for c in LINE_COLS}))
@@ -451,8 +542,8 @@ def dashboard(db, cid, today=None):
                                                                               Dang.status != "Closed")),
         "accidents_year": count(select(func.count()).select_from(Acc).where(
             Acc.company_id == cid, Acc.accident_date >= today - timedelta(days=365))),
-        "turning": turning_list, "over_age": over_age, "age_limit": age_limit,
         "licence_days": d_lic, "licence_level": expiry_level(d_lic), "licence_to": co.licence_valid_to,
+        "turning": turning_list, "over_age": over_age, "age_limit": age_limit,
         "prev_year": py, "prev_month": pm,
         "prev_salary": ("not calculated" if not run else "finalised" if run.status == "FINAL" else "draft"),
     }

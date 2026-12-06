@@ -14,6 +14,7 @@
 <label class="fld"><span>Can view / process salaries</span><input type="checkbox" name="can_salary" value="1" {% if (target.can_salary if target else values.get('can_salary')) %}checked{% endif %}></label>
 {% if target %}<label class="fld"><span>Account active</span><input type="checkbox" name="is_active" value="1" {% if target.is_active %}checked{% endif %}></label>{% endif %}
 <fieldset><legend>Companies this user may work in</legend>
+<p class="muted">An Organisation Admin automatically sees every company of the organisation; the ticks below are for Operators and Viewers.</p>
 {% for c in cos %}<label class="chk"><input type="checkbox" name="company_ids" value="{{ c.id }}" {% if c.id in selected %}checked{% endif %}> {{ c.name }}</label>{% else %}<p class="muted">This organisation has no companies yet.</p>{% endfor %}</fieldset>
 <button class="btn">Save user</button> <a href="/admin/users">Cancel</a></form>
 {% endif %}

@@ -10,7 +10,8 @@ from . import security, settings
 from .core.forms import clean_values
 from .core.payroll_engine import parse_pt_slabs
 from .core.specs import COMPANY_FIELDS
-from .models import (AuditLog, Company, Organisation, ROLE_OPERATOR, ROLE_SUPER, ROLE_VIEWER, User, UserCompany)
+from .models import (AuditLog, Company, Organisation, ROLE_ORG_ADMIN, ROLE_OPERATOR, ROLE_SUPER, ROLE_VIEWER, User,
+                     UserCompany)
 
 
 class Denied(Exception):
@@ -36,6 +37,13 @@ def audit(db: Session, actor, action, entity=None, entity_id=None, detail=None, 
 def require_super(actor):
     if not actor.is_super:
         raise Denied("Only the Super Admin can do this.")
+
+
+def require_manager(actor, org_id):
+    """The Super Admin, or the Organisation Admin of that same organisation."""
+    if actor.is_super or (actor.is_org_admin and actor.organisation_id == org_id):
+        return
+    raise Denied("Only the Super Admin or this organisation's admin can do this.")
 
 
 # ------------------------------------------------------------------ authentication
@@ -130,7 +138,7 @@ def save_organisation(db, actor, name, max_companies, max_users, valid_until, is
 # ------------------------------------------------------------------ companies
 
 def save_company(db, actor, org_id, raw, company_id=None, ip=None):
-    require_super(actor)
+    require_manager(actor, org_id)
     org = db.get(Organisation, org_id)
     if not org:
         raise Invalid(["Choose an organisation"])
@@ -148,6 +156,13 @@ def save_company(db, actor, org_id, raw, company_id=None, ip=None):
                        ("hours_per_day", "Working hours per day")):
             if not clean.get(k) or clean[k] <= 0:
                 errors.append(f"{lab} must be greater than zero")
+        for k, lab in (("epf_ee_rate", "Employee PF share"), ("epf_er_rate", "Employer PF share"),
+                       ("eps_rate", "Family pension share"), ("edli_rate", "Insurance fund rate"),
+                       ("admin_rate", "Admin charge rate"), ("edli_admin_rate", "EDLI admin rate")):
+            if clean.get(k) is not None and clean[k] > 100:
+                errors.append(f"{lab} cannot be more than 100%")
+        if clean.get("eps_age_limit") is not None and not 40 <= clean["eps_age_limit"] <= 70:
+            errors.append("Family pension age limit must be between 40 and 70")
         if clean.get("attendance_variation") is not None and clean["attendance_variation"] > 60:
             errors.append("Attendance time variation must be between 0 and 60 minutes")
         try:
@@ -168,15 +183,18 @@ def save_company(db, actor, org_id, raw, company_id=None, ip=None):
         setattr(c, k, v)
     db.add(c)
     db.flush()
+    if not company_id:
+        from . import heads
+        heads.seed_defaults(db, c.id)
     audit(db, actor, "UPDATE" if company_id else "CREATE", "companies", c.id, {"name": c.name}, ip, c.id)
     return c
 
 
 def set_company_active(db, actor, company_id, active, ip=None):
-    require_super(actor)
     c = db.get(Company, company_id)
     if not c:
         raise Invalid(["Company not found"])
+    require_manager(actor, c.organisation_id)
     if active:
         org = db.get(Organisation, c.organisation_id)
         n = db.scalar(select(func.count()).select_from(Company).where(Company.organisation_id == c.organisation_id,
@@ -191,6 +209,8 @@ def companies_for(db, user: User):
     """Companies this user may work in (tenant boundary used by every business page)."""
     if user.is_super:
         q = select(Company).where(Company.is_active.is_(True))
+    elif user.is_org_admin:
+        q = select(Company).where(Company.is_active.is_(True), Company.organisation_id == user.organisation_id)
     else:
         q = (select(Company).join(UserCompany, UserCompany.company_id == Company.id)
              .where(UserCompany.user_id == user.id, Company.is_active.is_(True)))
@@ -218,8 +238,8 @@ def create_user(db, actor, org_id, username, full_name, password, role, can_sala
     require_super(actor)
     _check_username(username)
     errors = []
-    if role not in (ROLE_OPERATOR, ROLE_VIEWER):
-        errors.append("Role must be Operator or Viewer")
+    if role not in (ROLE_OPERATOR, ROLE_VIEWER, ROLE_ORG_ADMIN):
+        errors.append("Role must be Organisation Admin, Operator or Viewer")
     if not (full_name or "").strip():
         errors.append("Full name is required")
     p = security.password_problem(password or "")
@@ -230,7 +250,7 @@ def create_user(db, actor, org_id, username, full_name, password, role, can_sala
         errors.append("Choose an active organisation")
     if errors:
         raise Invalid(errors)
-    ids = _validate_company_ids(db, org_id, company_ids)
+    ids = _validate_company_ids(db, org_id, company_ids) if role != ROLE_ORG_ADMIN else set()
     n = db.scalar(select(func.count()).select_from(User).where(User.organisation_id == org_id, User.is_active.is_(True)))
     if n >= org.max_users:
         raise Invalid([f"Licence limit reached: {org.max_users} user(s) allowed for {org.name}"])
@@ -252,9 +272,9 @@ def update_user(db, actor, user_id, full_name, role, can_salary, is_active, comp
     u = db.get(User, user_id)
     if not u or u.is_super:
         raise Invalid(["That account cannot be edited here"])
-    if role not in (ROLE_OPERATOR, ROLE_VIEWER):
-        raise Invalid(["Role must be Operator or Viewer"])
-    ids = _validate_company_ids(db, u.organisation_id, company_ids)
+    if role not in (ROLE_OPERATOR, ROLE_VIEWER, ROLE_ORG_ADMIN):
+        raise Invalid(["Role must be Organisation Admin, Operator or Viewer"])
+    ids = _validate_company_ids(db, u.organisation_id, company_ids) if role != ROLE_ORG_ADMIN else set()
     u.full_name, u.role, u.can_salary, u.is_active = full_name.strip(), role, bool(can_salary), bool(is_active)
     u.session_version += 1   # access changes apply immediately
     for uc in db.scalars(select(UserCompany).where(UserCompany.user_id == u.id)):

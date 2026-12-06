@@ -41,8 +41,6 @@ def employee(v, cid, row_id):
         w.append("Family pension (EPS) is set to Yes but the employee is 58 or older - EPS normally stops at 58")
     if not v.get("pf_applicable") and v.get("eps_applicable") == "Yes":
         w.append("PF is not applicable, so EPS will not be calculated")
-    if v["salary_type"] == "MONTHLY" and (v.get("basic") or 0) <= 0:
-        w.append("Basic salary is zero - the salary will be zero")
     return e, w
 
 
