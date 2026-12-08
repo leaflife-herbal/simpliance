@@ -30,13 +30,13 @@ class Templates(unittest.TestCase):
 
     def test_org_pages(self):
         org = NS(id=1, name="Sharma Group", max_companies=3, max_users=10, valid_until=datetime.date(2027, 6, 30))
-        out = self.r("org/home.html", user=self.admin, org=org, companies=[self.co], active=1)
+        out = self.r("org/org_home.html", user=self.admin, org=org, companies=[self.co], active=1)
         self.assertIn("Allowances &amp; deductions", out)
         self.assertIn("1 of 3 company slot", out)
         hs = [NS(id=i, sort=h["sort"], name=h["name"], code=h["code"], kind=h["kind"], calc=h["calc"], pct_base=h["pct_base"],
                  nature=h["nature"], applicable=h["code"] != "HRA", in_pf=h["in_pf"], in_esi=h["in_esi"], is_system=True)
               for i, h in enumerate(DEFAULT_HEADS, 1)]
-        out = self.r("org/heads.html", user=self.admin, company=self.co, earnings=[h for h in hs if h.kind == "EARNING"],
+        out = self.r("org/org_heads.html", user=self.admin, company=self.co, earnings=[h for h in hs if h.kind == "EARNING"],
                      deductions=[h for h in hs if h.kind == "DEDUCTION"], others=[NS(id=2, name="Unit 2")])
         self.assertIn("Calculated by law", out)
         self.assertIn("Copy the masters", out)
@@ -44,10 +44,10 @@ class Templates(unittest.TestCase):
         v = dict(name="Conveyance", calc="AMOUNT", pct_base="BASIC", nature="VARIABLE", applicable=True, in_pf=False,
                  in_esi=True, sort="")
         for head, kind, locked, basic in ((None, "EARNING", False, False), (hs[4], "DEDUCTION", True, False), (hs[0], "EARNING", False, True)):
-            out = self.r("org/head_form.html", user=self.admin, company=self.co, head=head, kind=kind, v=v, locked=locked,
+            out = self.r("org/org_head_form.html", user=self.admin, company=self.co, head=head, kind=kind, v=v, locked=locked,
                          is_basic=basic)
             self.assertIn("Applicable", out)
-        self.assertIn("only its name", self.r("org/head_form.html", user=self.admin, company=self.co, head=hs[4],
+        self.assertIn("only its name", self.r("org/org_head_form.html", user=self.admin, company=self.co, head=hs[4],
                                               kind="DEDUCTION", v=v, locked=True, is_basic=False))
 
     def test_company_form_has_rate_fields(self):

@@ -37,7 +37,7 @@ def home(request: Request, org_id: int = 0, user=MU, db: Session = Depends(get_d
     org = _org(db, user, org_id)
     cos = list(db.scalars(select(Company).where(Company.organisation_id == org.id).order_by(Company.name)))
     active = sum(1 for c in cos if c.is_active)
-    return render(request, "org/home.html", user, org=org, companies=cos, active=active)
+    return render(request, "org/org_home.html", user, org=org, companies=cos, active=active)
 
 
 def _form(request, user, db, org, company=None, values=None, errors=None):
@@ -98,7 +98,7 @@ def heads(cid: int, request: Request, user=MU, db: Session = Depends(get_db)):
     hs = heads_svc.list_heads(db, cid)
     others = list(db.scalars(select(Company).where(Company.organisation_id == c.organisation_id, Company.id != cid)
                              .order_by(Company.name)))
-    return render(request, "org/heads.html", user, company=c, earnings=[h for h in hs if h.kind == "EARNING"],
+    return render(request, "org/org_heads.html", user, company=c, earnings=[h for h in hs if h.kind == "EARNING"],
                   deductions=[h for h in hs if h.kind == "DEDUCTION"], others=others)
 
 
@@ -114,7 +114,7 @@ def _head_form(request, user, c, head=None, kind="EARNING", values=None, errors=
         v = {"name": "", "calc": "AMOUNT", "pct_base": "BASIC", "nature": "FIXED", "applicable": True,
              "in_pf": False, "in_esi": kind == "EARNING", "sort": ""}
     locked = bool(head and head.is_system and head.code in ("PF", "ESI", "PT", "LWF", "ADV", "ODED"))
-    return render(request, "org/head_form.html", user, company=c, head=head, kind=head.kind if head else kind,
+    return render(request, "org/org_head_form.html", user, company=c, head=head, kind=head.kind if head else kind,
                   v=v, errors=errors or [], locked=locked, is_basic=bool(head and head.code == "BASIC"))
 
 
